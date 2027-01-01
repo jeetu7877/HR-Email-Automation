@@ -3,7 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { BarChart3, CheckSquare, ChevronDown, Clock, FileText, LayoutDashboard, LayoutTemplate, LogOut, Mail, Menu, MessageSquareText, PenSquare, Rocket, Send, Settings, Sparkles, User, Users, X, } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 const TOP_NAV = [
-    { to: '/dashboard', label: 'Dashboard' },
+    { to: '/dashboard', label: 'Home' },
     { to: '/contacts', label: 'Contacts' },
     { to: '/resumes', label: 'Resumes' },
     { to: '/composer', label: 'Composer' },
@@ -17,7 +17,7 @@ const MEGA_GROUPS = [
         headerBg: 'bg-[#0B5E86]',
         borderColor: 'border-[#0B5E86]/40',
         items: [
-            { to: '/dashboard', label: 'Dashboard', desc: 'KPIs & recent activity', icon: LayoutDashboard },
+            { to: '/dashboard', label: 'Home', desc: 'KPIs & recent activity', icon: LayoutDashboard },
             { to: '/contacts', label: 'HR Contacts', desc: 'Import, assign PDFs & filter', icon: Users },
             { to: '/resumes', label: 'Resume Manager', desc: 'Encrypted PDF library', icon: FileText },
             { to: '/analytics', label: 'Email Analytics', desc: 'Delivery & reply rates', icon: BarChart3 },
@@ -299,7 +299,7 @@ export const AppLayout = () => {
             <div>
               <h4 className="text-xs font-bold text-white mb-2">Platform</h4>
               <div className="flex flex-col gap-1 text-xs text-indigo-300">
-                <Link to="/dashboard" className="hover:text-white hover:underline w-fit">Dashboard</Link>
+                <Link to="/dashboard" className="hover:text-white hover:underline w-fit">Home</Link>
                 <Link to="/contacts" className="hover:text-white hover:underline w-fit">HR Contacts</Link>
                 <Link to="/composer" className="hover:text-white hover:underline w-fit">Email Composer</Link>
                 <Link to="/follow-ups" className="hover:text-white hover:underline w-fit">Follow-up Drafts</Link>

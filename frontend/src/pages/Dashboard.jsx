@@ -13,7 +13,7 @@ export const DashboardPage = () => {
     const anaQ = useQuery({ queryKey: ['analytics'], queryFn: analyticsService.overview });
     if (dashQ.isLoading) {
         return (<div className="space-y-4">
-        <PageHeader title="Dashboard" subtitle="Loading your live outreach metrics…"/>
+        <PageHeader title="Home" subtitle="Loading your live outreach metrics…"/>
         <SkeletonRows rows={6}/>
       </div>);
     }
