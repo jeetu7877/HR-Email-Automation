@@ -177,11 +177,11 @@ export const AppLayout: React.FC = () => {
   const gmail = session?.gmail;
 
   return (
-    <div className="min-h-screen flex flex-col bg-white text-slate-900 overflow-x-hidden">
-      {/* Sticky Pure-White Horizontal Top Navbar + Categorized Mega-Menu */}
+    <div className="min-h-screen flex flex-col bg-white text-slate-900 overflow-x-clip">
+      {/* Fixed Pure-White Horizontal Top Navbar + Categorized Mega-Menu */}
       <header
         ref={headerRef}
-        className="sticky top-0 z-40 h-14 bg-white border-b border-slate-200 shadow-[0_1px_3px_rgba(15,23,42,0.04)]"
+        className="fixed top-0 left-0 right-0 z-40 h-14 bg-white border-b border-slate-200 shadow-[0_1px_3px_rgba(15,23,42,0.04)]"
         onMouseLeave={scheduleClose}
       >
         <div className="max-w-[1440px] h-full mx-auto px-3 sm:px-5 flex items-center justify-between gap-3">
@@ -293,7 +293,7 @@ export const AppLayout: React.FC = () => {
           <div
             onMouseEnter={cancelCloseTimer}
             onMouseLeave={scheduleClose}
-            className="hidden lg:block absolute left-0 right-0 top-full bg-white border-b border-slate-200 shadow-[0_18px_40px_rgba(15,23,42,0.14)]"
+            className="hidden lg:block absolute left-0 right-0 top-full max-h-[calc(100vh-3.5rem)] overflow-y-auto bg-white border-b border-slate-200 shadow-[0_18px_40px_rgba(15,23,42,0.14)]"
             role="menu"
           >
             <div className="max-w-[1320px] mx-auto px-5 py-5">
@@ -436,8 +436,8 @@ export const AppLayout: React.FC = () => {
         </div>
       )}
 
-      {/* Full-Width Pure White Main Content */}
-      <main className="flex-1 w-full max-w-[1400px] mx-auto px-3 sm:px-5 py-4 sm:py-5 space-y-4 min-w-0 bg-white">
+      {/* Full-Width Pure White Main Content (offset for fixed 56px navbar) */}
+      <main className="flex-1 w-full max-w-[1400px] mx-auto px-3 sm:px-5 pt-[72px] sm:pt-[76px] pb-4 sm:pb-5 space-y-4 min-w-0 bg-white">
         <Outlet />
       </main>
 
