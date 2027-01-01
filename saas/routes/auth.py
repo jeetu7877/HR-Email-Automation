@@ -551,6 +551,13 @@ def gmail_connect_callback(request: Request, code: str = "", state: str = "", er
     except OAuthError as exc:
         return RedirectResponse(url=f"/gmail?error={str(exc)}", status_code=303)
 
+    granted_scopes = str(tokens.get("scope", "") or "")
+    if "https://www.googleapis.com/auth/gmail.send" not in granted_scopes:
+        return RedirectResponse(
+            url="/gmail?error=Permission+missing:+Google+did+NOT+grant+'Send+email+on+your+behalf'.+Click+Connect+Gmail+again+and+CHECK+the+permission+checkbox+on+Google's+screen.",
+            status_code=303,
+        )
+
     gmail_email = str(info.get("email", "")).strip().lower()
     if not gmail_email:
         return RedirectResponse(url="/gmail?error=Could+not+identify+Gmail+address.", status_code=303)

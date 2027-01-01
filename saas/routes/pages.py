@@ -49,7 +49,12 @@ def _base_context(request: Request, active_nav: str, page_title: str, user, sess
             "page_title": page_title,
             "user": {"id": user.id, "email": user.email, "role": user.role, "is_verified": user.is_verified, "plan": plan.code},
             "profile": profile,
-            "gmail": {"connected": bool(gmail), "email": gmail.gmail_email if gmail else "", "connected_at": gmail.connected_at if gmail else None},
+            "gmail": {
+                "connected": bool(gmail),
+                "email": gmail.gmail_email if gmail else "",
+                "connected_at": gmail.connected_at if gmail else None,
+                "has_send_scope": bool(gmail and "https://www.googleapis.com/auth/gmail.send" in (gmail.scopes or "")),
+            },
             "plan": plan,
             "plans": PLANS,
             "user_settings": user_settings,

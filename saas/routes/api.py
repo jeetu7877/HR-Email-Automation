@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import datetime
 import io
+import logging
 from typing import List, Optional
+
+logger = logging.getLogger(__name__)
 
 import pandas as pd
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile, status
@@ -746,6 +749,11 @@ def send_batch(request: Request, payload: SendBatchIn):
         ).scalar_one_or_none()
         if not gmail_conn:
             raise HTTPException(status_code=400, detail="Connect your Gmail account first before sending.")
+        if "https://www.googleapis.com/auth/gmail.send" not in (gmail_conn.scopes or ""):
+            raise HTTPException(
+                status_code=403,
+                detail="Your Gmail connection is missing the 'Send email on your behalf' permission. Go to Gmail Integration -> Reconnect Gmail and CHECK the send-email checkbox on Google's screen.",
+            )
         try:
             gmail_svc = build_user_gmail_service(settings, box, gmail_conn, db)
         except OAuthError as exc:
@@ -836,31 +844,31 @@ def send_batch(request: Request, payload: SendBatchIn):
             )
             now = datetime.datetime.now(datetime.timezone.utc)
             try:
-                db.add(
-                    EmailSendHistory(
-                        user_id=user.id,
-                        contact_id=c.id,
-                        campaign_id=camp.id,
-                        company_name=c.company_name,
-                        recipient_email=c.hr_email,
-                        normalized_email=c.normalized_email,
-                        sender_gmail=gmail_conn.gmail_email,
-                        subject=subj,
-                        body=body,
-                        body_html=bhtml,
-                        resume_filename=resume.filename,
-                        resume_id=resume.id,
-                        send_mode="live",
-                        status="Sent" if out.success else "Failed",
-                        gmail_message_id=out.message_id,
-                        error_message=out.error_message,
-                        attempts=out.attempts,
-                        sent_at=now,
+                with db.begin_nested():
+                    db.add(
+                        EmailSendHistory(
+                            user_id=user.id,
+                            contact_id=c.id,
+                            campaign_id=camp.id,
+                            company_name=c.company_name,
+                            recipient_email=c.hr_email,
+                            normalized_email=c.normalized_email,
+                            sender_gmail=gmail_conn.gmail_email,
+                            subject=subj,
+                            body=body,
+                            body_html=bhtml,
+                            resume_filename=resume.filename,
+                            resume_id=resume.id,
+                            send_mode="live",
+                            status="Sent" if out.success else "Failed",
+                            gmail_message_id=out.message_id,
+                            error_message=out.error_message,
+                            attempts=out.attempts,
+                            sent_at=now,
+                        )
                     )
-                )
-                db.flush()
+                    db.flush()
             except IntegrityError:
-                db.rollback()
                 skipped_count += 1
                 results.append({"contact_id": c.id, "email": c.hr_email, "status": "Blocked", "reason": "Duplicate prevented by DB unique constraint"})
                 continue
@@ -873,6 +881,7 @@ def send_batch(request: Request, payload: SendBatchIn):
                 sent_count += 1
                 results.append({"contact_id": c.id, "email": c.hr_email, "status": "Sent", "message_id": out.message_id})
             else:
+                logger.warning("Send failed for %s: %s", c.hr_email, out.error_message)
                 c.status = "Failed"
                 c.last_error = out.error_message
                 failed_count += 1
@@ -885,6 +894,8 @@ def send_batch(request: Request, payload: SendBatchIn):
         camp.skipped_count = skipped_count
         camp.status = "completed"
         camp.finished_at = datetime.datetime.now(datetime.timezone.utc)
+
+    logger.info("Batch send completed user=%s mode=%s sent=%d failed=%d skipped=%d", user.id, payload.mode, sent_count, failed_count, skipped_count)
 
     log_audit(request, "campaign.sent", user_id=user.id, resource="email_campaigns", details=f"sent={sent_count},failed={failed_count},skipped={skipped_count}")
     return {"ok": True, "sent": sent_count, "failed": failed_count, "skipped": skipped_count, "results": results}

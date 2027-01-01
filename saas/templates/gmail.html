@@ -13,11 +13,18 @@
 
 <div class="hc-card {% if gmail.connected %}hc-card-tint{% endif %}">
   {% if gmail.connected %}
+    {% if not gmail.has_send_scope %}
+    <div class="hc-alert hc-alert-error" style="margin-bottom:14px;">
+      <strong>Action Required — Missing Send Permission!</strong><br>
+      Your Gmail is linked (<code>{{ gmail.email }}</code>), but Google did <strong>NOT</strong> grant the <strong>"Send email on your behalf"</strong> permission.<br>
+      Click <strong>Reconnect Gmail</strong> below and make sure to <strong>CHECK the checkbox</strong> next to <em>"Send email on your behalf"</em> on Google's screen.
+    </div>
+    {% endif %}
     <h3 style="margin:0 0 6px 0;">Connected Gmail Account</h3>
     <div style="font-size:16px;font-weight:700;margin-bottom:6px;">{{ gmail.email }}</div>
     <p style="font-size:13px;color:#475569;margin:0 0 16px 0;">Your refresh token is encrypted at rest and never shared with any other user. Least-privilege scopes only (<code>gmail.send</code>, <code>userinfo.email</code>, <code>openid</code>).</p>
     <div class="hc-row">
-      <a href="/integrations/gmail/connect" class="btn">Reconnect Gmail</a>
+      <a href="/integrations/gmail/connect?email={{ gmail.email | urlencode }}" class="btn {% if not gmail.has_send_scope %}btn-primary{% endif %}">Reconnect Gmail</a>
       <button class="btn btn-danger" onclick="disconnectGmail()">Disconnect &amp; Revoke Token</button>
     </div>
   {% else %}
