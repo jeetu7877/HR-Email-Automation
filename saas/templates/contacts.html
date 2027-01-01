@@ -1,0 +1,187 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="hc-page-head">
+  <div>
+    <h1 class="hc-page-title">HR Contacts</h1>
+    <p class="hc-page-sub">Private contacts isolated to your account ({{ plan.name }} limit: {{ plan.max_contacts }}).</p>
+  </div>
+  <div class="hc-row">
+    <button class="btn btn-primary" onclick="openAddModal()">+ Add Contact</button>
+    <button class="btn" onclick="openModal('import-modal')">Import CSV / Excel / PDF</button>
+    <a href="/api/contacts/export" class="btn">Export Excel</a>
+  </div>
+</div>
+
+<div class="hc-card">
+  <div class="hc-row" style="justify-content:space-between;margin-bottom:14px;">
+    <div class="hc-row" style="flex:1;min-width:240px;">
+      <input id="c-search" class="hc-input" style="max-width:280px;" placeholder="Search company, HR name or email..." oninput="loadContacts()">
+      <select id="c-status" class="hc-select" style="max-width:150px;" onchange="loadContacts()">
+        <option value="All">All Statuses</option>
+        <option value="Pending">Pending</option>
+        <option value="Draft">Draft</option>
+        <option value="Approved">Approved</option>
+        <option value="Sent">Sent</option>
+        <option value="Failed">Failed</option>
+      </select>
+      <select id="c-company" class="hc-select" style="max-width:180px;" onchange="loadContacts()">
+        <option value="">All Companies</option>
+      </select>
+    </div>
+    <div class="hc-row">
+      <select id="bulk-resume" class="hc-select" style="max-width:200px;"><option value="">Select resume…</option></select>
+      <button class="btn btn-sm" onclick="bulkAssign()">Assign to Selected</button>
+    </div>
+  </div>
+  <div id="contacts-container"><div class="hc-empty">Loading contacts…</div></div>
+</div>
+
+<!-- Add/Edit Modal -->
+<div id="contact-modal" class="hc-modal-bg">
+  <div class="hc-modal">
+    <div class="hc-between" style="margin-bottom:14px;"><h3 id="cm-title" style="margin:0;">Add HR Contact</h3><button class="btn btn-sm" onclick="closeModal('contact-modal')">&times;</button></div>
+    <input type="hidden" id="cm-id">
+    <div class="hc-stack" style="gap:10px;">
+      <div class="hc-field"><label class="hc-label">Company Name *</label><input id="cm-company" class="hc-input" required></div>
+      <div class="hc-field"><label class="hc-label">HR Email ID *</label><input id="cm-email" type="email" class="hc-input" required></div>
+      <div class="hc-grid-2">
+        <div class="hc-field"><label class="hc-label">HR Name (optional)</label><input id="cm-name" class="hc-input"></div>
+        <div class="hc-field"><label class="hc-label">Job Role (optional)</label><input id="cm-role" class="hc-input" placeholder="SWE Intern"></div>
+      </div>
+      <div class="hc-field"><label class="hc-label">Assigned Resume PDF</label><select id="cm-resume" class="hc-select"><option value="">None (assign later)</option></select></div>
+      <div class="hc-field"><label class="hc-label">Notes</label><textarea id="cm-notes" class="hc-textarea" style="min-height:70px;"></textarea></div>
+      <div class="hc-row" style="justify-content:flex-end;margin-top:6px;">
+        <button class="btn" onclick="closeModal('contact-modal')">Cancel</button>
+        <button class="btn btn-primary" onclick="saveContact()">Save Contact</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Import Modal -->
+<div id="import-modal" class="hc-modal-bg">
+  <div class="hc-modal">
+    <div class="hc-between" style="margin-bottom:14px;"><h3 style="margin:0;">Import HR Contacts</h3><button class="btn btn-sm" onclick="closeModal('import-modal')">&times;</button></div>
+    <p style="font-size:13px;color:#64748B;margin:0 0 12px 0;">Upload a <strong>CSV</strong>, <strong>Excel (.xlsx)</strong>, or <strong>PDF</strong> contact list. Duplicate emails inside your account are skipped automatically.</p>
+    <input id="imp-file" type="file" accept=".csv,.xlsx,.xls,.pdf" class="hc-input" style="padding:8px;">
+    <div class="hc-row" style="justify-content:flex-end;margin-top:14px;">
+      <button class="btn" onclick="closeModal('import-modal')">Cancel</button>
+      <button class="btn btn-primary" onclick="importFile()">Import Now</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let RESUMES = [];
+let CONTACTS = [];
+
+async function init() {
+  const rd = await apiFetch('/api/resumes');
+  RESUMES = rd.resumes || [];
+  const opts = RESUMES.map(r => `<option value="${esc(r.id)}">${esc(r.filename)}</option>`).join('');
+  document.getElementById('bulk-resume').innerHTML = '<option value="">Assign resume…</option>' + opts;
+  document.getElementById('cm-resume').innerHTML = '<option value="">None / Use Default</option>' + opts;
+  await loadContacts();
+}
+
+async function loadContacts() {
+  const q = encodeURIComponent(document.getElementById('c-search').value || '');
+  const st = encodeURIComponent(document.getElementById('c-status').value || 'All');
+  const co = encodeURIComponent(document.getElementById('c-company').value || '');
+  const data = await apiFetch(`/api/contacts?q=${q}&status_filter=${st}&company=${co}`);
+  CONTACTS = data.contacts || [];
+  const coSel = document.getElementById('c-company');
+  const curCo = coSel.value;
+  coSel.innerHTML = '<option value="">All Companies</option>' + (data.companies || []).map(c => `<option value="${esc(c)}" ${c===curCo?'selected':''}>${esc(c)}</option>`).join('');
+
+  const wrap = document.getElementById('contacts-container');
+  if (!CONTACTS.length) {
+    wrap.innerHTML = '<div class="hc-empty">No HR contacts found. Add one manually or import a CSV / Excel / PDF list.</div>';
+    return;
+  }
+  const rows = CONTACTS.map(c => {
+    const pCls = c.status === 'Sent' ? 'pill-green' : c.status === 'Failed' ? 'pill-red' : c.status === 'Approved' ? 'pill-purple' : 'pill-amber';
+    return `<tr>
+      <td><input type="checkbox" class="c-chk" value="${esc(c.id)}"></td>
+      <td><strong>${esc(c.company_name)}</strong>${c.job_role ? `<div style="font-size:11.5px;color:#64748B;">${esc(c.job_role)}</div>` : ''}</td>
+      <td>${esc(c.hr_email)}${c.hr_name ? `<div style="font-size:11.5px;color:#64748B;">${esc(c.hr_name)}</div>` : ''}</td>
+      <td>${c.resume_filename ? `<span class="pill pill-purple">${esc(c.resume_filename)}</span>` : '<span class="pill pill-red">No PDF</span>'}</td>
+      <td><span class="pill ${pCls}">${esc(c.status)}</span></td>
+      <td style="white-space:nowrap;">
+        <a href="/composer?contact=${encodeURIComponent(c.id)}" class="btn btn-sm">Compose</a>
+        <button class="btn btn-sm" onclick="editContact('${esc(c.id)}')">Edit</button>
+        <button class="btn btn-sm btn-danger" onclick="delContact('${esc(c.id)}')">Del</button>
+      </td>
+    </tr>`;
+  }).join('');
+  wrap.innerHTML = `<div class="hc-table-wrap"><table class="hc-table"><thead><tr><th><input type="checkbox" onchange="document.querySelectorAll('.c-chk').forEach(x=>x.checked=this.checked)"></th><th>Company</th><th>HR Email</th><th>Resume</th><th>Status</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+function openAddModal() {
+  document.getElementById('cm-title').textContent = 'Add HR Contact';
+  document.getElementById('cm-id').value = '';
+  ['cm-company','cm-email','cm-name','cm-role','cm-notes'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('cm-resume').value = '';
+  openModal('contact-modal');
+}
+
+function editContact(id) {
+  const c = CONTACTS.find(x => x.id === id); if (!c) return;
+  document.getElementById('cm-title').textContent = 'Edit HR Contact';
+  document.getElementById('cm-id').value = c.id;
+  document.getElementById('cm-company').value = c.company_name;
+  document.getElementById('cm-email').value = c.hr_email;
+  document.getElementById('cm-name').value = c.hr_name || '';
+  document.getElementById('cm-role').value = c.job_role || '';
+  document.getElementById('cm-notes').value = c.notes || '';
+  document.getElementById('cm-resume').value = c.resume_id || '';
+  openModal('contact-modal');
+}
+
+async function saveContact() {
+  const id = document.getElementById('cm-id').value;
+  const body = {
+    company_name: document.getElementById('cm-company').value,
+    hr_email: document.getElementById('cm-email').value,
+    hr_name: document.getElementById('cm-name').value,
+    job_role: document.getElementById('cm-role').value,
+    notes: document.getElementById('cm-notes').value,
+    resume_id: document.getElementById('cm-resume').value,
+  };
+  try {
+    await apiFetch(id ? `/api/contacts/${id}` : '/api/contacts', { method: id ? 'PUT' : 'POST', json: body });
+    closeModal('contact-modal'); toast('Contact saved!', 'success'); await loadContacts();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function delContact(id) {
+  if (!confirm('Delete this contact from your account?')) return;
+  try { await apiFetch(`/api/contacts/${id}`, { method: 'DELETE' }); toast('Contact deleted', 'success'); await loadContacts(); }
+  catch (e) { toast(e.message, 'error'); }
+}
+
+async function importFile() {
+  const inp = document.getElementById('imp-file');
+  if (!inp.files.length) return toast('Choose a file first', 'error');
+  const fd = new FormData(); fd.append('file', inp.files[0]);
+  try {
+    const r = await apiFetch('/api/contacts/import', { method: 'POST', body: fd });
+    closeModal('import-modal'); toast(`Imported ${r.added} contacts (${r.skipped} skipped)`, 'success'); await loadContacts();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function bulkAssign() {
+  const rid = document.getElementById('bulk-resume').value;
+  const ids = [...document.querySelectorAll('.c-chk:checked')].map(x => x.value);
+  if (!rid || !ids.length) return toast('Select contacts and a resume PDF first', 'error');
+  try {
+    const r = await apiFetch('/api/contacts/bulk-assign-resume', { method: 'POST', json: { contact_ids: ids, resume_id: rid, only_unassigned: false } });
+    toast(`Assigned resume to ${r.updated} contact(s)`, 'success'); await loadContacts();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+init();
+</script>
+{% endblock %}

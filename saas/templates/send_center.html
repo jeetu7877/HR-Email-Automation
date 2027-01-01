@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="hc-page-head">
+  <div>
+    <h1 class="hc-page-title">Send Center</h1>
+    <p class="hc-page-sub">Emails send strictly via <strong>your own connected Gmail</strong> with permanent duplicate protection.</p>
+  </div>
+  <span class="pill {% if gmail.connected %}pill-green{% else %}pill-amber{% endif %}">
+    {% if gmail.connected %}Gmail: {{ gmail.email }}{% else %}Gmail Not Connected{% endif %}
+  </span>
+</div>
+
+{% if not gmail.connected %}
+<div class="hc-alert hc-alert-warn">
+  Connect your personal Gmail account on <a href="/gmail" style="text-decoration:underline;font-weight:600;">Gmail Integration</a> before sending.
+</div>
+{% endif %}
+
+<div class="hc-card">
+  <div class="hc-between" style="margin-bottom:14px;">
+    <div>
+      <h3 style="margin:0;font-size:16px;">Approved &amp; Eligible Contacts</h3>
+      <div style="font-size:12.5px;color:#64748B;">Only explicitly approved, unsent contacts with a PDF resume will send.</div>
+    </div>
+    <div class="hc-row">
+      <button class="btn" onclick="sendBatch('selected')" {% if not gmail.connected %}disabled{% endif %}>Send Selected</button>
+      <button class="btn btn-primary" onclick="sendBatch('all_unsent')" {% if not gmail.connected %}disabled{% endif %}>Send to All Unsent Contacts</button>
+    </div>
+  </div>
+  <div id="sc-list"><div class="hc-empty">Loading…</div></div>
+</div>
+
+<div id="sc-results-card" class="hc-card" style="display:none;">
+  <h3 style="margin:0 0 10px 0;font-size:16px;">Sending Results</h3>
+  <div id="sc-results"></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function loadSC() {
+  const d = await apiFetch('/api/contacts');
+  const cs = d.contacts || [];
+  const wrap = document.getElementById('sc-list');
+  if (!cs.length) { wrap.innerHTML = '<div class="hc-empty">No contacts yet.</div>'; return; }
+  wrap.innerHTML = `<div class="hc-table-wrap"><table class="hc-table"><thead><tr><th><input type="checkbox" onchange="document.querySelectorAll('.sc-chk:not(:disabled)').forEach(x=>x.checked=this.checked)"></th><th>Company</th><th>HR Email</th><th>Resume</th><th>Approval</th><th>Status</th></tr></thead><tbody>
+    ${cs.map(c => {
+      const dis = c.already_sent || !c.approved || !c.resume_filename;
+      return `<tr>
+        <td><input type="checkbox" class="sc-chk" value="${esc(c.id)}" ${dis?'disabled':''}></td>
+        <td><strong>${esc(c.company_name)}</strong></td>
+        <td>${esc(c.hr_email)}</td>
+        <td>${c.resume_filename ? `<span class="pill pill-purple">${esc(c.resume_filename)}</span>` : '<span class="pill pill-red">Missing PDF</span>'}</td>
+        <td>${c.approved ? '<span class="pill pill-green">Approved</span>' : '<span class="pill pill-amber">Not Approved</span>'}</td>
+        <td><span class="pill ${c.already_sent?'pill-green':c.status==='Failed'?'pill-red':'pill-amber'}">${c.already_sent?'Already Sent':esc(c.status)}</span></td>
+      </tr>`;
+    }).join('')}</tbody></table></div>`;
+}
+
+async function sendBatch(mode) {
+  const ids = [...document.querySelectorAll('.sc-chk:checked')].map(x => x.value);
+  if (mode === 'selected' && !ids.length) return toast('Select at least one approved contact', 'error');
+  const label = mode === 'all_unsent' ? 'ALL eligible approved unsent contacts' : `${ids.length} selected contact(s)`;
+  if (!confirm(`Confirm sending individual emails to ${label} through your connected Gmail?`)) return;
+  try {
+    toast('Sending emails safely…', 'info');
+    const r = await apiFetch('/api/send/batch', { method: 'POST', json: { mode, contact_ids: ids } });
+    toast(`Done: ${r.sent} sent, ${r.failed} failed, ${r.skipped} skipped`, r.failed ? 'error' : 'success');
+    const box = document.getElementById('sc-results-card'); box.style.display = 'block';
+    document.getElementById('sc-results').innerHTML = `<div class="hc-row" style="margin-bottom:10px;"><span class="pill pill-green">Sent: ${r.sent}</span><span class="pill pill-red">Failed: ${r.failed}</span><span class="pill pill-amber">Skipped/Blocked: ${r.skipped}</span></div>` +
+      (r.results || []).map(x => `<div style="font-size:13px;padding:4px 0;"><strong>${esc(x.email)}</strong> — ${esc(x.status)} ${x.reason ? `<span style="color:#64748B;">(${esc(x.reason)})</span>` : ''}</div>`).join('');
+    await loadSC();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+loadSC();
+</script>
+{% endblock %}

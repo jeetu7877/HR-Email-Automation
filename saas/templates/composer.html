@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="hc-page-head">
+  <div>
+    <h1 class="hc-page-title">Email Composer</h1>
+    <p class="hc-page-sub">Write personalized individual emails (never CC/BCC). Generate drafts strictly from your own profile.</p>
+  </div>
+  <span class="pill pill-purple">{{ 'Gemini AI Ready' if ai_enabled else 'Smart Template Mode' }}</span>
+</div>
+
+<div class="hc-grid-2" style="grid-template-columns:1fr 1.8fr;">
+  <div class="hc-card">
+    <div class="hc-field" style="margin-bottom:12px;">
+      <label class="hc-label">Select HR Contact</label>
+      <select id="comp-contact" class="hc-select" onchange="loadDraft()"></select>
+    </div>
+    <div id="comp-info" style="font-size:13px;color:#475569;line-height:1.7;"></div>
+    <div class="hc-field" style="margin-top:14px;">
+      <label class="hc-label">Attached Resume PDF</label>
+      <select id="comp-resume" class="hc-select"></select>
+    </div>
+    <button class="btn btn-teal btn-block" style="margin-top:14px;" onclick="aiGenerate()">&#10024; Generate Personalized Draft</button>
+  </div>
+
+  <div class="hc-card hc-stack" style="gap:12px;">
+    <div class="hc-field"><label class="hc-label">Subject</label><input id="comp-subject" class="hc-input"></div>
+    <div class="hc-field"><label class="hc-label">Email Body</label><textarea id="comp-body" class="hc-textarea" style="min-height:290px;"></textarea></div>
+    <div class="hc-row" style="justify-content:flex-end;">
+      <button class="btn" onclick="saveDraft(false)">Save Draft</button>
+      <a id="comp-preview-link" href="/preview" class="btn">Preview Email</a>
+      <button class="btn btn-primary" onclick="saveDraft(true)">Approve for Sending</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const params = new URLSearchParams(window.location.search);
+let preselect = params.get('contact') || '';
+
+async function init() {
+  const [cd, rd] = await Promise.all([apiFetch('/api/contacts'), apiFetch('/api/resumes')]);
+  const cs = (cd.contacts || []).filter(c => !c.already_sent);
+  const cSel = document.getElementById('comp-contact');
+  const rSel = document.getElementById('comp-resume');
+  rSel.innerHTML = '<option value="">None (required before approval)</option>' + (rd.resumes || []).map(r => `<option value="${esc(r.id)}">${esc(r.filename)} (${formatBytes(r.file_size)})</option>`).join('');
+  if (!cs.length) {
+    cSel.innerHTML = '<option value="">No unsent contacts</option>';
+    document.getElementById('comp-info').innerHTML = '<div class="hc-alert hc-alert-info">Add unsent HR contacts first on <a href="/contacts" style="text-decoration:underline;">HR Contacts</a>.</div>';
+    return;
+  }
+  cSel.innerHTML = cs.map(c => `<option value="${esc(c.id)}" ${c.id===preselect?'selected':''}>${esc(c.company_name)} — ${esc(c.hr_email)}</option>`).join('');
+  await loadDraft();
+}
+
+async function loadDraft() {
+  const cid = document.getElementById('comp-contact').value;
+  if (!cid) return;
+  const d = await apiFetch(`/api/drafts/${cid}`);
+  document.getElementById('comp-subject').value = d.subject || '';
+  document.getElementById('comp-body').value = d.body || '';
+  document.getElementById('comp-resume').value = d.resume ? d.resume.id : '';
+  document.getElementById('comp-preview-link').href = `/preview?contact=${encodeURIComponent(cid)}`;
+  document.getElementById('comp-info').innerHTML = `
+    <div><strong>Company:</strong> ${esc(d.contact.company_name)}</div>
+    <div><strong>To:</strong> ${esc(d.contact.hr_email)}</div>
+    <div><strong>Status:</strong> <span class="pill ${d.approved?'pill-green':'pill-amber'}">${d.approved?'Approved':'Draft / Pending'}</span></div>`;
+}
+
+async function aiGenerate() {
+  const cid = document.getElementById('comp-contact').value; if (!cid) return;
+  try {
+    const r = await apiFetch('/api/drafts/generate', { method: 'POST', json: { contact_id: cid, tone: 'professional' } });
+    document.getElementById('comp-subject').value = r.subject;
+    document.getElementById('comp-body').value = r.body;
+    toast(`Generated using ${r.source}`, 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function saveDraft(approve) {
+  const cid = document.getElementById('comp-contact').value; if (!cid) return;
+  try {
+    await apiFetch('/api/drafts', {
+      method: 'POST',
+      json: {
+        contact_id: cid,
+        subject: document.getElementById('comp-subject').value,
+        body: document.getElementById('comp-body').value,
+        resume_id: document.getElementById('comp-resume').value || null,
+        approve: approve,
+      }
+    });
+    toast(approve ? 'Email approved and ready in Send Center!' : 'Draft saved!', 'success');
+    await loadDraft();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+init();
+</script>
+{% endblock %}

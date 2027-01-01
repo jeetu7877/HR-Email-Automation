@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="hc-page-head">
+  <div>
+    <h1 class="hc-page-title">Resume Manager</h1>
+    <p class="hc-page-sub">Private Fernet-encrypted PDF vault. Zero public permanent URLs ({{ plan.name }} limit: {{ plan.max_resumes }}).</p>
+  </div>
+</div>
+
+<div class="hc-card">
+  <h3 style="margin:0 0 12px 0;font-size:16px;">Upload New Resume PDF</h3>
+  <div class="hc-grid-3" style="margin-bottom:12px;">
+    <div class="hc-field"><label class="hc-label">Label</label><input id="r-label" class="hc-input" placeholder="e.g. Full Stack Resume"></div>
+    <div class="hc-field"><label class="hc-label">Category / Role</label><input id="r-cat" class="hc-input" value="General"></div>
+    <div class="hc-field"><label class="hc-label">PDF File (max 20 MB)</label><input id="r-file" type="file" accept="application/pdf,.pdf" class="hc-input" style="padding:8px;"></div>
+  </div>
+  <div class="hc-between">
+    <label style="font-size:13px;display:flex;align-items:center;gap:6px;"><input type="checkbox" id="r-default"> Set as default resume for new contacts</label>
+    <button class="btn btn-primary" onclick="uploadResume()">Upload Encrypted PDF</button>
+  </div>
+</div>
+
+<div class="hc-card">
+  <h3 style="margin:0 0 12px 0;font-size:16px;">Your Private Resumes</h3>
+  <div id="resumes-list"><div class="hc-empty">Loading…</div></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function loadResumes() {
+  const d = await apiFetch('/api/resumes');
+  const list = d.resumes || [];
+  const wrap = document.getElementById('resumes-list');
+  if (!list.length) { wrap.innerHTML = '<div class="hc-empty">No resumes uploaded yet. Upload your first PDF above.</div>'; return; }
+  wrap.innerHTML = `<div class="hc-grid-2">${list.map(r => `
+    <div class="hc-card" style="padding:16px;">
+      <div class="hc-between" style="margin-bottom:6px;">
+        <strong>${esc(r.label)}</strong>
+        ${r.is_default ? '<span class="pill pill-green">Default</span>' : `<span class="pill pill-purple">${esc(r.category)}</span>`}
+      </div>
+      <div style="font-size:12.5px;color:#64748B;margin-bottom:12px;word-break:break-all;">${esc(r.filename)} &bull; ${formatBytes(r.file_size)}</div>
+      <div class="hc-row">
+        <a href="${esc(r.preview_url)}" target="_blank" class="btn btn-sm">Preview</a>
+        <a href="${esc(r.download_url)}" class="btn btn-sm">Download</a>
+        ${r.is_default ? '' : `<button class="btn btn-sm" onclick="makeDefault('${esc(r.id)}')">Set Default</button>`}
+        <button class="btn btn-sm btn-danger" onclick="delResume('${esc(r.id)}')">Delete</button>
+      </div>
+    </div>`).join('')}</div>`;
+}
+
+async function uploadResume() {
+  const f = document.getElementById('r-file').files[0];
+  if (!f) return toast('Choose a PDF file first', 'error');
+  const fd = new FormData();
+  fd.append('file', f);
+  fd.append('label', document.getElementById('r-label').value || 'Resume');
+  fd.append('category', document.getElementById('r-cat').value || 'General');
+  fd.append('set_default', document.getElementById('r-default').checked ? 'true' : 'false');
+  try {
+    await apiFetch('/api/resumes', { method: 'POST', body: fd });
+    document.getElementById('r-file').value = '';
+    toast('Resume uploaded & encrypted!', 'success'); await loadResumes();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function makeDefault(id) {
+  try { await apiFetch(`/api/resumes/${id}/default`, { method: 'POST' }); toast('Default resume updated', 'success'); await loadResumes(); }
+  catch (e) { toast(e.message, 'error'); }
+}
+
+async function delResume(id) {
+  if (!confirm('Delete this resume permanently?')) return;
+  try { await apiFetch(`/api/resumes/${id}`, { method: 'DELETE' }); toast('Resume deleted', 'success'); await loadResumes(); }
+  catch (e) { toast(e.message, 'error'); }
+}
+
+loadResumes();
+</script>
+{% endblock %}

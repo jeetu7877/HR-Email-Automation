@@ -1,69 +1,59 @@
-# HR Connect AI — HR Email Automation
+# HR Connect AI — Multi-Tenant SaaS Platform
 
 **Smart HR Outreach. Personalized Career Opportunities.**
 
-A responsive Python + Streamlit + SQLite + Gmail API (OAuth 2.0) web application for managing HR contacts, role-specific PDF resumes, and personalized internship application emails with strict approval gates and permanent duplicate-send protection.
+Production-ready multi-user SaaS built with **FastAPI + PostgreSQL (Row Level Security) + SQLAlchemy 2.0 + Argon2id + Fernet Encryption + Google Web OAuth 2.0**.
 
-## Key Features
+Anyone can register an independent account, connect **their own Gmail**, manage **their own private HR contacts & encrypted PDF resumes**, approve personalized emails, and track **only their own outreach history**.
 
-- **Responsive Website Layout:** Fixed horizontal top navbar on desktop/tablet (`Home`, `Contacts`, `Resumes`, `Composer`, `Preview`, `Send Center`, `Sent Emails`, `Analytics`, `Settings`, direct `Profile`), mobile slide-in hamburger drawer (`≤767px`), and full-width bottom footer.
-- **HR Contact Management:** Import contacts from **CSV, Excel, or PDF** lists, validate/deduplicate normalized emails, add/edit/delete records, search & filter, and switch between `Table` and `Cards` views.
-- **Individual & Bulk Resume Assignment:** Attach a dedicated PDF resume per HR contact (`resumes/contacts/`), upload role-specific PDFs in **Resume Library** (`resumes/library/`), assign one PDF to multiple selected contacts, and optionally set a default resume for newly imported contacts.
-- **Email Composer & Realistic Preview:** Gmail-inspired editor and preview with exact subject, profile links, attached PDF preview, explicit **APPROVE EMAIL** workflow, and individual sending (never CC/BCC).
-- **Smart Bulk Send Center:**
-  - **Option A:** *Send to All Unsent Contacts* (automatically excludes already-sent, invalid, or missing-PDF contacts)
-  - **Option B:** *Manual Checkbox Selection* with live eligibility breakdown
-  - Mandatory **Test Email** verification before batch sending unlocks
-  - Live progress dashboard with Pause / Resume / Stop and manual failed-email retry
-- **Permanent Duplicate Prevention:** SQLite `email_send_history` ledger with partial `UNIQUE` indexes and atomic `BEGIN IMMEDIATE` send locks prevents duplicate emails even after re-importing CSV/Excel/PDF files or restarting the app.
-- **Email Analytics:** Real SQLite metrics only — no fabricated open or reply rates.
+## Architecture
 
-## Security Safeguards
+- **Backend:** FastAPI (`saas/main.py`) with HTTP-only `Secure` `SameSite=Lax` cookie sessions, double-submit CSRF tokens, sliding-window rate limiting, audit logging, and security headers.
+- **Multi-Tenant Database:** PostgreSQL with `user_id` on every tenant table and enforced **PostgreSQL Row Level Security (`FORCE ROW LEVEL SECURITY`)** via `app.current_user_id`.
+- **Private Encrypted Storage:** Resume PDFs are validated (`%PDF-` header, max 20 MB), Fernet-encrypted at rest, stored privately in PostgreSQL `BYTEA`, and served only via authenticated `/api/resumes/{id}/download` & `/preview` endpoints (never public URLs).
+- **Per-User Gmail OAuth 2.0:** Cloud-compatible Web OAuth callback (`/integrations/gmail/connect` → `/integrations/gmail/callback`) with HMAC-signed `state` validation and Fernet-encrypted refresh tokens at rest. Zero sharing of platform owner credentials.
+- **Auth & Transactional Email:** Argon2id password hashing, Google Sign-In (`/auth/google/login`), email verification, forgot/reset password, and dedicated platform Gmail SMTP (`SMTP_HOST`, `SMTP_USER`, `SMTP_APP_PASSWORD`).
+- **Plans & Quotas:** Ready-to-scale `FREE` (50 contacts, 20 emails/day, 3 resumes) and `PRO` (5,000 contacts, 250 emails/day, 50 resumes) plan architecture (billing not enabled yet).
+- **Permanent Duplicate Prevention:** Partial unique index `idx_unique_live_sent_per_user` on `(user_id, normalized_email)` prevents duplicate sends per user while allowing different users to contact the same company independently.
 
-- Real Google OAuth 2.0 with least-privilege scopes (`gmail.send`, `userinfo.email`, `openid`) — never asks for a Gmail password.
-- `.env`, `credentials.json`, `token.json`, `database/*.db`, `resumes/**/*.pdf`, and `contacts/hr_contacts.csv` are gitignored and never exposed in the UI.
-- Strict `%PDF-` magic-byte validation, 20 MB upload cap, filename sanitization, and path-traversal guards.
-- Previewing or editing never sends an email automatically.
+## Required Environment Variables (Render)
 
-## Running Locally
+| Variable | Purpose |
+|---|---|
+| `DATABASE_URL` | Render PostgreSQL connection string (`hr-connect-db`) |
+| `APP_ENV` | `production` |
+| `COOKIE_SECURE` | `true` |
+| `SECRET_KEY` | Random secret for signed OAuth states & sessions |
+| `TOKEN_ENCRYPTION_KEY` | Fernet encryption key for OAuth tokens & private PDFs |
+| `GOOGLE_CLIENT_ID` | Google Cloud OAuth 2.0 **Web Application** Client ID |
+| `GOOGLE_CLIENT_SECRET` | Google Cloud OAuth 2.0 **Web Application** Client Secret |
+| `SMTP_HOST` / `SMTP_PORT` | Dedicated platform SMTP (`smtp.gmail.com` / `587`) |
+| `SMTP_USER` / `SMTP_APP_PASSWORD` | Platform Gmail address + App Password for verification/reset emails |
+| `GEMINI_API_KEY` | *(Optional)* Gemini API key for AI-generated drafts |
+| `OWNER_EMAIL` | *(Optional)* Owner account email assigned `owner` plan on Google Sign-In |
+
+### Google Cloud Console Redirect URIs (Web Application Client)
+Add BOTH authorized redirect URIs:
+- `https://hr-connect-ai.onrender.com/auth/google/callback`
+- `https://hr-connect-ai.onrender.com/integrations/gmail/callback`
+
+## Migrating Existing Local SQLite Data to Owner Account
+
+The original local `database/emails.db` is **never modified or deleted**. Once PostgreSQL `DATABASE_URL` and `TOKEN_ENCRYPTION_KEY` are set, run:
 
 ```bash
-git clone https://github.com/jeetu7877/HR-Email-Automation.git
-cd HR-Email-Automation
-python -m venv .venv
-# Windows: .venv\Scripts\activate   |   macOS/Linux: source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env
+python scripts/migrate_sqlite_to_postgres.py \
+  --owner-email your-email@gmail.com \
+  --owner-password "YourStrongPassword!"
 ```
 
-Place your Google Cloud OAuth 2.0 Desktop App file at `./credentials.json`, fill in your profile links in `.env` (or in the **Resume & Profile** page), then run:
-
-```bash
-streamlit run app.py
-```
-
-## Deploying on Render
-
-This repository includes `render.yaml`, `Procfile`, and `.streamlit/config.toml` configured to bind `0.0.0.0:$PORT`.
-
-1. Connect `https://github.com/jeetu7877/HR-Email-Automation` in the **Render Dashboard** (`New → Blueprint` or `New → Web Service`).
-2. **Build Command:** `pip install --upgrade pip && pip install -r requirements.txt`
-3. **Start Command:** `streamlit run app.py --server.port $PORT --server.address 0.0.0.0 --server.headless true --browser.gatherUsageStats false`
-4. Configure **Environment Variables** securely in Render:
-   - `SENDER_NAME`, `SENDER_INSTITUTION`, `DEFAULT_SUBJECT`
-   - `LINKEDIN_URL`, `GITHUB_URL`, `LEETCODE_URL`, `TEST_EMAIL_ADDRESS`
-   - `DAILY_SEND_LIMIT`, `BATCH_SEND_LIMIT`, `SEND_DELAY_SECONDS`, `MAX_SEND_RETRIES`
-   - **Gmail OAuth (Cloud):** Authorize Gmail once locally to generate `token.json`, then add its contents as secret environment variable `GMAIL_TOKEN_JSON` (and optionally `GMAIL_CREDENTIALS_JSON`), **or** upload them as Render Secret Files and set `GMAIL_CREDENTIALS_PATH` / `GMAIL_TOKEN_PATH` to `/etc/secrets/...`.
-5. **Persistent Storage (Recommended for Production):** Render's free tier uses ephemeral storage, so SQLite data and uploaded PDFs reset on redeploys/restarts. On a paid Render plan, attach a Persistent Disk at `/var/data` and set:
-   - `DATABASE_PATH=/var/data/emails.db`
-   - `CONTACTS_DIR=/var/data/contacts`
-   - `RESUMES_DIR=/var/data/resumes`
-
-> Note: Interactive browser OAuth (`run_local_server`) works on local desktops only. On headless cloud servers like Render, supply `GMAIL_TOKEN_JSON` or a mounted Secret File `token.json`.
+Re-running the script is safe and idempotent. Migrated records belong strictly to the owner account and are completely invisible to newly registered users.
 
 ## Running Tests
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest -v tests/test_core.py
+python -m pytest -v tests/test_saas.py tests/test_core.py
 ```
+
+*(Legacy single-user Streamlit app files remain preserved in the repository for local reference.)*

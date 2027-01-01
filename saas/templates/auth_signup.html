@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign Up — {{ app_name }}</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+<div class="hc-auth-wrap">
+  <div class="hc-auth-card">
+    <a href="/" class="hc-brand" style="justify-content:center;margin-bottom:18px;">
+      <div class="hc-brand-mark"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg></div>
+      <div class="hc-brand-title" style="font-size:18px;">{{ app_name }}</div>
+    </a>
+    <h1 style="font-size:21px;margin:0 0 4px 0;text-align:center;">Create your free account</h1>
+    <p style="font-size:13px;color:#64748B;text-align:center;margin:0 0 18px 0;">Your own contacts, resumes, and Gmail OAuth workspace.</p>
+
+    {% if error %}<div class="hc-alert hc-alert-error" style="margin-bottom:12px;">{{ error }}</div>{% endif %}
+    {% if msg %}<div class="hc-alert hc-alert-success" style="margin-bottom:12px;">{{ msg }}</div>{% endif %}
+
+    {% if google_oauth_enabled %}
+    <a href="/auth/google/login" class="btn btn-block" style="height:42px;">Sign up with Google</a>
+    <div class="hc-divider">or register with email</div>
+    {% endif %}
+
+    <form method="post" action="/signup" class="hc-stack" style="gap:12px;">
+      <div class="hc-field">
+        <label class="hc-label" for="full_name">Full Name</label>
+        <input id="full_name" name="full_name" type="text" class="hc-input" required placeholder="Your full name">
+      </div>
+      <div class="hc-field">
+        <label class="hc-label" for="email">Email Address</label>
+        <input id="email" name="email" type="email" class="hc-input" required placeholder="you@example.com">
+      </div>
+      <div class="hc-field">
+        <label class="hc-label" for="password">Password (min 8 characters)</label>
+        <input id="password" name="password" type="password" class="hc-input" required minlength="8" placeholder="••••••••">
+      </div>
+      <div class="hc-field">
+        <label class="hc-label" for="confirm_password">Confirm Password</label>
+        <input id="confirm_password" name="confirm_password" type="password" class="hc-input" required minlength="8" placeholder="••••••••">
+      </div>
+      <button type="submit" class="btn btn-primary btn-block" style="height:42px;margin-top:4px;">Create Account</button>
+    </form>
+
+    <p style="font-size:13px;color:#64748B;text-align:center;margin:18px 0 0 0;">
+      Already have an account? <a href="/login" style="color:#5638F5;font-weight:600;">Sign in</a>
+    </p>
+  </div>
+</div>
+<script src="/static/js/app.js"></script>
+</body>
+</html>

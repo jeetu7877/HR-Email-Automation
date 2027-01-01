@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="hc-welcome">
+  <div>
+    <h1>Welcome back, {{ (profile.full_name.split()[0] if profile and profile.full_name else user.email.split('@')[0]) }}</h1>
+    <p>Manage your private HR outreach, encrypted resumes, and Gmail campaigns from one place.</p>
+  </div>
+  <div class="hc-row">
+    <a href="/contacts" class="btn btn-primary">+ Add HR Contact</a>
+    <a href="/send-center" class="btn">Send Center</a>
+  </div>
+</div>
+
+<div class="hc-grid-4">
+  <div class="hc-kpi">
+    <div class="hc-kpi-icon" style="background:#EEF2FF;color:#5638F5;">&#128101;</div>
+    <div><div class="hc-kpi-val">{{ stats.total }}</div><div class="hc-kpi-label">Total HR Contacts</div><div class="hc-kpi-sub" style="color:#5638F5;">Limit: {{ plan.max_contacts }}</div></div>
+  </div>
+  <div class="hc-kpi">
+    <div class="hc-kpi-icon" style="background:#EFF6FF;color:#2563EB;">&#9993;</div>
+    <div><div class="hc-kpi-val">{{ stats.sent }}</div><div class="hc-kpi-label">Emails Sent</div><div class="hc-kpi-sub" style="color:#16A36A;">{{ stats.sent_today }} today</div></div>
+  </div>
+  <div class="hc-kpi">
+    <div class="hc-kpi-icon" style="background:#FFFBEB;color:#D97706;">&#9203;</div>
+    <div><div class="hc-kpi-val">{{ stats.pending }}</div><div class="hc-kpi-label">Emails Pending</div><div class="hc-kpi-sub" style="color:#D97706;">{{ stats.approved }} approved</div></div>
+  </div>
+  <div class="hc-kpi">
+    <div class="hc-kpi-icon" style="background:#FEF2F2;color:#DC2626;">&#9888;</div>
+    <div><div class="hc-kpi-val">{{ stats.failed }}</div><div class="hc-kpi-label">Failed Emails</div><div class="hc-kpi-sub" style="color:#64748B;">Success: {{ stats.success_rate }}%</div></div>
+  </div>
+</div>
+
+<div class="hc-grid-2">
+  <div class="hc-card {% if gmail.connected %}hc-card-tint{% endif %}">
+    <div class="hc-between" style="margin-bottom:10px;">
+      <div>
+        <h3 style="margin:0;font-size:16px;">Connected Gmail Account</h3>
+        <div style="font-size:12.5px;color:#64748B;margin-top:2px;">Emails send strictly from your own authorized Gmail.</div>
+      </div>
+      <span class="pill {% if gmail.connected %}pill-green{% else %}pill-amber{% endif %}">{% if gmail.connected %}Connected{% else %}Not Connected{% endif %}</span>
+    </div>
+    {% if gmail.connected %}
+      <div style="font-size:14.5px;font-weight:700;margin:8px 0;">{{ gmail.email }}</div>
+      <div class="hc-row" style="margin-top:12px;">
+        <a href="/gmail" class="btn btn-primary btn-sm">Manage Gmail</a>
+        <a href="/send-center" class="btn btn-sm">Open Send Center</a>
+      </div>
+    {% else %}
+      <p style="font-size:13px;color:#475569;margin:8px 0 14px 0;">Connect your personal Gmail via Google OAuth 2.0 to start sending personalized internship emails.</p>
+      <a href="/gmail" class="btn btn-primary btn-sm">Connect Gmail &rarr;</a>
+    {% endif %}
+  </div>
+
+  <div class="hc-card">
+    <div class="hc-between" style="margin-bottom:8px;">
+      <div>
+        <h3 style="margin:0;font-size:16px;">Profile Completion</h3>
+        <div style="font-size:12.5px;color:#64748B;margin-top:2px;">Used automatically in your email drafts &amp; signatures.</div>
+      </div>
+      <strong style="font-size:13px;">{{ pf_pct }}%</strong>
+    </div>
+    <div class="hc-progress" style="margin-bottom:12px;"><div style="width:{{ pf_pct }}%;"></div></div>
+    <div class="hc-row" style="gap:6px;margin-bottom:12px;">
+      {% for label, ok in pf_checks %}
+      <span class="pill {% if ok %}pill-green{% else %}pill-amber{% endif %}">{{ '✓ ' if ok else '• ' }}{{ label }}</span>
+      {% endfor %}
+    </div>
+    <a href="/profile" class="btn btn-sm">Edit Profile &rarr;</a>
+  </div>
+</div>
+
+<div class="hc-card">
+  <div class="hc-between" style="margin-bottom:12px;">
+    <div>
+      <h3 style="margin:0;font-size:16px;">Recent Email Activity</h3>
+      <div style="font-size:12.5px;color:#64748B;">Only your own live sending history is shown here.</div>
+    </div>
+    <a href="/sent-emails" class="btn btn-sm">View All</a>
+  </div>
+  {% if recent %}
+  <div class="hc-table-wrap">
+    <table class="hc-table">
+      <thead><tr><th>Company</th><th>HR Email</th><th>Subject</th><th>Status</th><th>Sent At</th></tr></thead>
+      <tbody>
+        {% for h in recent %}
+        <tr>
+          <td><strong>{{ h.company_name }}</strong></td>
+          <td>{{ h.recipient_email }}</td>
+          <td>{{ h.subject[:48] }}{{ '…' if h.subject|length > 48 else '' }}</td>
+          <td><span class="pill {% if h.status=='Sent' %}pill-green{% elif h.status=='Failed' %}pill-red{% else %}pill-amber{% endif %}">{{ h.status }}</span></td>
+          <td style="color:#64748B;font-size:12px;">{{ h.sent_at.strftime('%d %b %Y, %H:%M') if h.sent_at else '' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="hc-empty">No emails sent yet. Add HR contacts, upload a resume PDF, approve a draft, and launch from Send Center.</div>
+  {% endif %}
+</div>
+{% endblock %}

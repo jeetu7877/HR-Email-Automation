@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="hc-page-head">
+  <div>
+    <h1 class="hc-page-title">Sent Emails</h1>
+    <p class="hc-page-sub">Permanent per-user delivery ledger. Only your own sent emails appear here.</p>
+  </div>
+</div>
+
+<div class="hc-card">
+  <div class="hc-row" style="margin-bottom:14px;">
+    <input id="h-q" class="hc-input" style="max-width:300px;" placeholder="Search company, email or subject..." oninput="loadHist()">
+    <select id="h-st" class="hc-select" style="max-width:160px;" onchange="loadHist()">
+      <option value="All">All Statuses</option>
+      <option value="Sent">Sent</option>
+      <option value="Failed">Failed</option>
+    </select>
+  </div>
+  <div id="hist-wrap"><div class="hc-empty">Loading…</div></div>
+</div>
+
+<div id="hist-modal" class="hc-modal-bg">
+  <div class="hc-modal">
+    <div class="hc-between" style="margin-bottom:10px;"><h3 id="hm-subj" style="margin:0;font-size:16px;"></h3><button class="btn btn-sm" onclick="closeModal('hist-modal')">&times;</button></div>
+    <div id="hm-meta" style="font-size:12.5px;color:#64748B;margin-bottom:12px;"></div>
+    <pre id="hm-body" style="white-space:pre-wrap;font-family:inherit;font-size:13.5px;line-height:1.65;background:#F8FAFC;border:1px solid #E5E7EB;border-radius:10px;padding:14px;margin:0;"></pre>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let HIST = [];
+async function loadHist() {
+  const q = encodeURIComponent(document.getElementById('h-q').value || '');
+  const st = encodeURIComponent(document.getElementById('h-st').value || 'All');
+  const d = await apiFetch(`/api/history?q=${q}&status_filter=${st}`);
+  HIST = d.history || [];
+  const wrap = document.getElementById('hist-wrap');
+  if (!HIST.length) { wrap.innerHTML = '<div class="hc-empty">No email history yet.</div>'; return; }
+  wrap.innerHTML = `<div class="hc-table-wrap"><table class="hc-table"><thead><tr><th>Company</th><th>HR Email</th><th>Subject</th><th>Resume</th><th>Status</th><th>Date</th><th></th></tr></thead><tbody>
+    ${HIST.map((h, i) => `<tr>
+      <td><strong>${esc(h.company_name)}</strong></td>
+      <td>${esc(h.recipient_email)}</td>
+      <td>${esc((h.subject||'').slice(0,44))}</td>
+      <td>${h.resume_filename ? `<span class="pill pill-purple">${esc(h.resume_filename)}</span>` : '—'}</td>
+      <td><span class="pill ${h.status==='Sent'?'pill-green':'pill-red'}">${esc(h.status==='Sent'?'Successfully Sent':h.status)}</span></td>
+      <td style="font-size:12px;color:#64748B;white-space:nowrap;">${esc((h.sent_at||'').slice(0,16).replace('T',' '))}</td>
+      <td><button class="btn btn-sm" onclick="viewMail(${i})">View</button></td>
+    </tr>`).join('')}</tbody></table></div>`;
+}
+function viewMail(i) {
+  const h = HIST[i]; if (!h) return;
+  document.getElementById('hm-subj').textContent = h.subject;
+  document.getElementById('hm-meta').textContent = `From: ${h.sender_gmail || 'Gmail'} → To: ${h.recipient_email} | PDF: ${h.resume_filename || 'None'} | Msg ID: ${h.gmail_message_id || '—'}`;
+  document.getElementById('hm-body').textContent = h.body || h.error_message || '';
+  openModal('hist-modal');
+}
+loadHist();
+</script>
+{% endblock %}

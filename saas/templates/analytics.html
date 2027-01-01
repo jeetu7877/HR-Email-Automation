@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block head_extra %}<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>{% endblock %}
+{% block content %}
+<div class="hc-page-head">
+  <div>
+    <h1 class="hc-page-title">Analytics</h1>
+    <p class="hc-page-sub">Real database metrics strictly from your own account — zero fabricated open/reply rates.</p>
+  </div>
+  <span class="pill pill-purple">Private Tenant Metrics</span>
+</div>
+
+<div class="hc-grid-4" id="an-kpis"></div>
+
+<div class="hc-grid-2">
+  <div class="hc-card"><h3 style="margin:0 0 12px 0;font-size:15.5px;">Sending Activity Over Time</h3><canvas id="ch-daily" height="220"></canvas></div>
+  <div class="hc-card"><h3 style="margin:0 0 12px 0;font-size:15.5px;">Top Companies Contacted</h3><canvas id="ch-co" height="220"></canvas></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function loadAnalytics() {
+  const d = await apiFetch('/api/analytics');
+  const t = d.totals;
+  document.getElementById('an-kpis').innerHTML = `
+    <div class="hc-kpi"><div><div class="hc-kpi-val">${t.total}</div><div class="hc-kpi-label">Total Contacts</div></div></div>
+    <div class="hc-kpi"><div><div class="hc-kpi-val" style="color:#16A36A;">${t.sent}</div><div class="hc-kpi-label">Emails Sent</div></div></div>
+    <div class="hc-kpi"><div><div class="hc-kpi-val" style="color:#DC2626;">${t.failed}</div><div class="hc-kpi-label">Failed Sends</div></div></div>
+    <div class="hc-kpi"><div><div class="hc-kpi-val" style="color:#5638F5;">${t.success_rate}%</div><div class="hc-kpi-label">Send Success Rate</div></div></div>`;
+
+  new Chart(document.getElementById('ch-daily'), {
+    type: 'bar',
+    data: {
+      labels: d.daily.map(x => x.date),
+      datasets: [
+        { label: 'Sent', data: d.daily.map(x => x.sent), backgroundColor: '#16A36A', borderRadius: 6 },
+        { label: 'Failed', data: d.daily.map(x => x.failed), backgroundColor: '#EF4444', borderRadius: 6 }
+      ]
+    },
+    options: { responsive: true, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+  });
+  new Chart(document.getElementById('ch-co'), {
+    type: 'bar',
+    data: {
+      labels: d.companies.map(x => x.company),
+      datasets: [{ label: 'Sent', data: d.companies.map(x => x.count), backgroundColor: '#5638F5', borderRadius: 6 }]
+    },
+    options: { indexAxis: 'y', responsive: true, scales: { x: { beginAtZero: true, ticks: { precision: 0 } } } }
+  });
+}
+loadAnalytics();
+</script>
+{% endblock %}

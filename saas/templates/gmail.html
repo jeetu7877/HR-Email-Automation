@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="hc-page-head">
+  <div>
+    <h1 class="hc-page-title">Gmail Integration</h1>
+    <p class="hc-page-sub">Connect your personal Gmail via Google OAuth 2.0. Tokens are Fernet-encrypted and isolated strictly to your account.</p>
+  </div>
+  <span class="pill {% if gmail.connected %}pill-green{% else %}pill-amber{% endif %}">{% if gmail.connected %}Connected{% else %}Not Connected{% endif %}</span>
+</div>
+
+{% if error %}<div class="hc-alert hc-alert-error">{{ error }}</div>{% endif %}
+{% if msg %}<div class="hc-alert hc-alert-success">{{ msg }}</div>{% endif %}
+
+<div class="hc-card {% if gmail.connected %}hc-card-tint{% endif %}">
+  {% if gmail.connected %}
+    <h3 style="margin:0 0 6px 0;">Connected Gmail Account</h3>
+    <div style="font-size:16px;font-weight:700;margin-bottom:6px;">{{ gmail.email }}</div>
+    <p style="font-size:13px;color:#475569;margin:0 0 16px 0;">Your refresh token is encrypted at rest and never shared with any other user. Least-privilege scopes only (<code>gmail.send</code>, <code>userinfo.email</code>, <code>openid</code>).</p>
+    <div class="hc-row">
+      <a href="/integrations/gmail/connect" class="btn">Reconnect Gmail</a>
+      <button class="btn btn-danger" onclick="disconnectGmail()">Disconnect &amp; Revoke Token</button>
+    </div>
+  {% else %}
+    <h3 style="margin:0 0 6px 0;">Connect Your Personal Gmail</h3>
+    <p style="font-size:13.5px;color:#475569;line-height:1.6;margin:0 0 16px 0;">
+      Each user connects their own Gmail account. When you send campaigns, emails are dispatched strictly from your Gmail — never from the platform owner's account.
+    </p>
+    {% if google_oauth_enabled %}
+      <a href="/integrations/gmail/connect" class="btn btn-primary">Connect Gmail (Google OAuth 2.0)</a>
+    {% else %}
+      <div class="hc-alert hc-alert-info">
+        Google Web OAuth is not configured on this server yet. The admin needs to set <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code> in Render with authorized redirect URI:<br>
+        <code>{{ gmail_redirect_uri }}</code>
+      </div>
+    {% endif %}
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function disconnectGmail() {
+  if (!confirm('Disconnect your Gmail and revoke the stored OAuth token?')) return;
+  try { await apiFetch('/api/gmail/disconnect', { method: 'POST' }); location.reload(); }
+  catch (e) { toast(e.message, 'error'); }
+}
+</script>
+{% endblock %}

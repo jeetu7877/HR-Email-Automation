@@ -1,3 +1,10 @@
+databases:
+  - name: hr-connect-db
+    plan: free
+    region: singapore
+    databaseName: hr_connect_ai
+    user: hr_connect_user
+
 services:
   - type: web
     name: hr-connect-ai
@@ -6,49 +13,38 @@ services:
     region: singapore
     branch: main
     buildCommand: pip install --upgrade pip && pip install -r requirements.txt
-    startCommand: streamlit run app.py --server.port $PORT --server.address 0.0.0.0 --server.headless true --browser.gatherUsageStats false
-    healthCheckPath: /_stcore/health
+    startCommand: uvicorn saas.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
+    healthCheckPath: /healthz
     autoDeploy: true
     envVars:
       - key: PYTHON_VERSION
-        value: 3.11.9
-      - key: SENDER_NAME
-        value: Jeetu Yadav
-      - key: SENDER_INSTITUTION
-        value: NIT Jalandhar
-      - key: DEFAULT_SUBJECT
-        value: "Application for Software Engineering Internship – Jeetu Yadav | NIT Jalandhar"
-      - key: LINKEDIN_URL
+        value: "3.11.9"
+      - key: APP_ENV
+        value: production
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: hr-connect-db
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
+      - key: TOKEN_ENCRYPTION_KEY
+        generateValue: true
+      # Configure these securely in Render Dashboard:
+      - key: GOOGLE_CLIENT_ID
         sync: false
-      - key: GITHUB_URL
+      - key: GOOGLE_CLIENT_SECRET
         sync: false
-      - key: LEETCODE_URL
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
         sync: false
-      - key: TEST_EMAIL_ADDRESS
+      - key: SMTP_APP_PASSWORD
         sync: false
-      - key: GMAIL_CREDENTIALS_JSON
+      - key: GEMINI_API_KEY
         sync: false
-      - key: GMAIL_TOKEN_JSON
+      - key: OWNER_EMAIL
         sync: false
-      - key: DAILY_SEND_LIMIT
-        value: "30"
-      - key: BATCH_SEND_LIMIT
-        value: "10"
-      - key: SEND_DELAY_SECONDS
-        value: "8"
-      - key: MAX_SEND_RETRIES
-        value: "2"
-      - key: DATABASE_PATH
-        value: database/emails.db
-      - key: CONTACTS_DIR
-        value: contacts
-      - key: RESUMES_DIR
-        value: resumes
-      - key: DEFAULT_RESUME_FILENAME
-        value: Jeetu_Yadav_Resume.pdf
-    # For persistent SQLite + uploaded PDFs on a paid Render plan, attach a disk:
-    # disk:
-    #   name: hr-connect-data
-    #   mountPath: /var/data
-    #   sizeGB: 1
-    # And set DATABASE_PATH=/var/data/emails.db, CONTACTS_DIR=/var/data/contacts, RESUMES_DIR=/var/data/resumes

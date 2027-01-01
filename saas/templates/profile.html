@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="hc-page-head">
+  <div>
+    <h1 class="hc-page-title">Profile Settings</h1>
+    <p class="hc-page-sub">Used strictly to personalize your own outreach emails and signatures.</p>
+  </div>
+</div>
+
+<div class="hc-card">
+  <div class="hc-grid-2" style="gap:12px;">
+    <div class="hc-field"><label class="hc-label">Full Name</label><input id="p-name" class="hc-input" value="{{ profile.full_name if profile else '' }}"></div>
+    <div class="hc-field"><label class="hc-label">Phone</label><input id="p-phone" class="hc-input" value="{{ profile.phone if profile else '' }}"></div>
+    <div class="hc-field"><label class="hc-label">Institution / College</label><input id="p-inst" class="hc-input" value="{{ profile.institution if profile else '' }}"></div>
+    <div class="hc-field"><label class="hc-label">Degree</label><input id="p-deg" class="hc-input" value="{{ profile.degree if profile else '' }}" placeholder="B.Tech"></div>
+    <div class="hc-field"><label class="hc-label">Branch / Major</label><input id="p-branch" class="hc-input" value="{{ profile.branch if profile else '' }}" placeholder="CSE"></div>
+    <div class="hc-field"><label class="hc-label">Graduation Year</label><input id="p-year" class="hc-input" value="{{ profile.graduation_year if profile else '' }}" placeholder="2027"></div>
+    <div class="hc-field"><label class="hc-label">CGPA</label><input id="p-cgpa" class="hc-input" value="{{ profile.cgpa if profile else '' }}"></div>
+    <div class="hc-field"><label class="hc-label">Core Skills</label><input id="p-skills" class="hc-input" value="{{ profile.skills if profile else '' }}" placeholder="Python, FastAPI, SQL, React"></div>
+    <div class="hc-field"><label class="hc-label">LinkedIn URL (https://)</label><input id="p-li" class="hc-input" value="{{ profile.linkedin_url if profile else '' }}"></div>
+    <div class="hc-field"><label class="hc-label">GitHub URL (https://)</label><input id="p-gh" class="hc-input" value="{{ profile.github_url if profile else '' }}"></div>
+    <div class="hc-field"><label class="hc-label">LeetCode URL (https://)</label><input id="p-lc" class="hc-input" value="{{ profile.leetcode_url if profile else '' }}"></div>
+  </div>
+  <div class="hc-field" style="margin-top:12px;">
+    <label class="hc-label">Email Signature</label>
+    <textarea id="p-sig" class="hc-textarea" style="min-height:90px;">{{ profile.signature if profile else '' }}</textarea>
+  </div>
+  <div style="margin-top:14px;display:flex;justify-content:flex-end;">
+    <button class="btn btn-primary" onclick="saveProfile()">Save Profile</button>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function saveProfile() {
+  try {
+    await apiFetch('/api/profile', {
+      method: 'POST',
+      json: {
+        full_name: document.getElementById('p-name').value,
+        phone: document.getElementById('p-phone').value,
+        institution: document.getElementById('p-inst').value,
+        degree: document.getElementById('p-deg').value,
+        branch: document.getElementById('p-branch').value,
+        graduation_year: document.getElementById('p-year').value,
+        cgpa: document.getElementById('p-cgpa').value,
+        skills: document.getElementById('p-skills').value,
+        linkedin_url: document.getElementById('p-li').value,
+        github_url: document.getElementById('p-gh').value,
+        leetcode_url: document.getElementById('p-lc').value,
+        signature: document.getElementById('p-sig').value,
+      }
+    });
+    toast('Profile saved!', 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+</script>
+{% endblock %}

@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="hc-page-head">
+  <div>
+    <h1 class="hc-page-title">Account Settings</h1>
+    <p class="hc-page-sub">{{ user.email }} &bull; Plan: <strong>{{ plan.name }}</strong></p>
+  </div>
+  <form method="post" action="/logout"><button class="btn btn-danger btn-sm" type="submit">Logout</button></form>
+</div>
+
+<div class="hc-grid-2">
+  <div class="hc-card">
+    <h3 style="margin:0 0 12px 0;font-size:16px;">Sending Defaults</h3>
+    <div class="hc-stack" style="gap:10px;">
+      <div class="hc-field"><label class="hc-label">Default Subject</label><input id="s-subj" class="hc-input" value="{{ user_settings.default_subject if user_settings else '' }}"></div>
+      <div class="hc-grid-2">
+        <div class="hc-field"><label class="hc-label">Daily Send Limit (max {{ plan.daily_email_limit }})</label><input id="s-daily" type="number" class="hc-input" value="{{ user_settings.daily_send_limit if user_settings else 20 }}"></div>
+        <div class="hc-field"><label class="hc-label">Batch Size</label><input id="s-batch" type="number" class="hc-input" value="{{ user_settings.batch_send_limit if user_settings else 10 }}"></div>
+        <div class="hc-field"><label class="hc-label">Delay (seconds)</label><input id="s-delay" type="number" class="hc-input" value="{{ user_settings.send_delay_seconds if user_settings else 6 }}"></div>
+        <div class="hc-field"><label class="hc-label">Max Retries (0-3)</label><input id="s-retries" type="number" class="hc-input" value="{{ user_settings.max_send_retries if user_settings else 2 }}"></div>
+      </div>
+      <button class="btn btn-primary" onclick="saveSettings()">Save Defaults</button>
+    </div>
+  </div>
+
+  <div class="hc-card">
+    <h3 style="margin:0 0 12px 0;font-size:16px;">Plan &amp; Quota</h3>
+    <div style="font-size:13.5px;line-height:1.9;color:#334155;">
+      <div><strong>Current Plan:</strong> {{ plan.name }} ({{ plan.price_label }})</div>
+      <div><strong>Max HR Contacts:</strong> {{ plan.max_contacts }}</div>
+      <div><strong>Daily Email Limit:</strong> {{ plan.daily_email_limit }}</div>
+      <div><strong>Max Resume Profiles:</strong> {{ plan.max_resumes }}</div>
+      <div><strong>Advanced Analytics:</strong> {{ 'Yes' if plan.advanced_analytics else 'Pro plan' }}</div>
+    </div>
+    <button class="btn" style="margin-top:12px;" disabled>Upgrade to Pro (Billing Coming Soon)</button>
+  </div>
+</div>
+
+<div class="hc-card">
+  <h3 style="margin:0 0 12px 0;font-size:16px;">Change Password</h3>
+  <div class="hc-grid-2">
+    <div class="hc-field"><label class="hc-label">Current Password</label><input id="pw-cur" type="password" class="hc-input" placeholder="Leave blank if Google-only account"></div>
+    <div class="hc-field"><label class="hc-label">New Password (min 8 chars)</label><input id="pw-new" type="password" class="hc-input"></div>
+  </div>
+  <button class="btn btn-teal" style="margin-top:12px;" onclick="changePw()">Update Password</button>
+</div>
+
+<div class="hc-card">
+  <h3 style="margin:0 0 12px 0;font-size:16px;">Active Sessions</h3>
+  <div class="hc-table-wrap">
+    <table class="hc-table">
+      <thead><tr><th>IP Address</th><th>Browser / Device</th><th>Expires</th><th>Action</th></tr></thead>
+      <tbody>
+        {% for s in sessions %}
+        <tr>
+          <td>{{ s.ip_address or 'unknown' }}</td>
+          <td style="font-size:12px;color:#475569;">{{ (s.user_agent or '')[:60] }}</td>
+          <td style="font-size:12px;color:#64748B;">{{ s.expires_at.strftime('%d %b %Y') if s.expires_at else '' }}</td>
+          <td>{% if s.id == current_session_id %}<span class="pill pill-green">This device</span>{% else %}<button class="btn btn-sm btn-danger" onclick="revokeSess('{{ s.id }}')">Revoke</button>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function saveSettings() {
+  try {
+    await apiFetch('/api/settings', {
+      method: 'POST',
+      json: {
+        default_subject: document.getElementById('s-subj').value,
+        daily_send_limit: parseInt(document.getElementById('s-daily').value, 10) || 20,
+        batch_send_limit: parseInt(document.getElementById('s-batch').value, 10) || 10,
+        send_delay_seconds: parseInt(document.getElementById('s-delay').value, 10) || 6,
+        max_send_retries: parseInt(document.getElementById('s-retries').value, 10) || 2,
+      }
+    });
+    toast('Settings saved!', 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+async function changePw() {
+  try {
+    await apiFetch('/api/account/password', { method: 'POST', json: { current_password: document.getElementById('pw-cur').value, new_password: document.getElementById('pw-new').value } });
+    document.getElementById('pw-cur').value = ''; document.getElementById('pw-new').value = '';
+    toast('Password updated & other sessions revoked!', 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+async function revokeSess(id) {
+  try { await apiFetch(`/api/account/sessions/${id}`, { method: 'DELETE' }); location.reload(); }
+  catch (e) { toast(e.message, 'error'); }
+}
+</script>
+{% endblock %}

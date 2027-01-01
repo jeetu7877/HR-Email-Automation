@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reset Password — {{ app_name }}</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+<div class="hc-auth-wrap">
+  <div class="hc-auth-card">
+    <h1 style="font-size:21px;margin:0 0 4px 0;text-align:center;">Set a new password</h1>
+    <p style="font-size:13px;color:#64748B;text-align:center;margin:0 0 18px 0;">This will also sign out other active devices.</p>
+    {% if error %}<div class="hc-alert hc-alert-error" style="margin-bottom:12px;">{{ error }}</div>{% endif %}
+    <form method="post" action="/reset-password" class="hc-stack" style="gap:12px;">
+      <input type="hidden" name="token" value="{{ token }}">
+      <div class="hc-field">
+        <label class="hc-label" for="password">New Password (min 8 characters)</label>
+        <input id="password" name="password" type="password" class="hc-input" required minlength="8">
+      </div>
+      <div class="hc-field">
+        <label class="hc-label" for="confirm_password">Confirm Password</label>
+        <input id="confirm_password" name="confirm_password" type="password" class="hc-input" required minlength="8">
+      </div>
+      <button type="submit" class="btn btn-primary btn-block" style="height:42px;">Update Password</button>
+    </form>
+  </div>
+</div>
+<script src="/static/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="hc-page-head">
+  <div>
+    <h1 class="hc-page-title">Email Preview &amp; Approval</h1>
+    <p class="hc-page-sub">Inspect the exact message and PDF attachment. Emails never send automatically upon preview.</p>
+  </div>
+  <select id="pv-contact" class="hc-select" style="max-width:320px;" onchange="loadPreview()"></select>
+</div>
+
+<div id="pv-card" class="hc-card"><div class="hc-empty">Loading preview…</div></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const pre = new URLSearchParams(window.location.search).get('contact') || '';
+let cur = null;
+
+async function init() {
+  const d = await apiFetch('/api/contacts');
+  const cs = (d.contacts || []).filter(c => !c.already_sent);
+  const sel = document.getElementById('pv-contact');
+  if (!cs.length) {
+    sel.innerHTML = '<option>No contacts</option>';
+    document.getElementById('pv-card').innerHTML = '<div class="hc-empty">No unsent contacts to preview yet.</div>';
+    return;
+  }
+  sel.innerHTML = cs.map(c => `<option value="${esc(c.id)}" ${c.id===pre?'selected':''}>${esc(c.company_name)} — ${esc(c.hr_email)}</option>`).join('');
+  await loadPreview();
+}
+
+async function loadPreview() {
+  const cid = document.getElementById('pv-contact').value; if (!cid) return;
+  cur = await apiFetch(`/api/drafts/${cid}`);
+  document.getElementById('pv-card').innerHTML = `
+    <div class="hc-between" style="border-bottom:1px solid #E5E7EB;padding-bottom:12px;margin-bottom:16px;">
+      <div>
+        <div style="font-size:17px;font-weight:700;">${esc(cur.subject)}</div>
+        <div style="font-size:13px;color:#64748B;margin-top:4px;">From: <strong>{{ gmail.email or user.email }}</strong> &rarr; To: <strong>${esc(cur.contact.hr_email)}</strong> (${esc(cur.contact.company_name)})</div>
+      </div>
+      <span class="pill ${cur.approved?'pill-green':'pill-amber'}">${cur.approved?'Approved':'Awaiting Approval'}</span>
+    </div>
+    <div style="font-size:14px;line-height:1.7;padding:8px 0 18px 0;">${cur.body_html}</div>
+    <div style="background:#F8FAFC;border:1px solid #E5E7EB;border-radius:10px;padding:12px 14px;margin-bottom:16px;" class="hc-between">
+      <div>${cur.resume ? `&#128206; <strong>${esc(cur.resume.filename)}</strong> <span style="color:#64748B;font-size:12px;">(${formatBytes(cur.resume.file_size)})</span>` : '<span style="color:#DC2626;font-weight:600;">No PDF resume attached — assign one before approval</span>'}</div>
+      ${cur.resume ? `<a href="/api/resumes/${esc(cur.resume.id)}/preview" target="_blank" class="btn btn-sm">Preview PDF</a>` : ''}
+    </div>
+    <div class="hc-row" style="justify-content:flex-end;">
+      <a href="/composer?contact=${encodeURIComponent(cur.contact.id)}" class="btn">Edit Email</a>
+      <button class="btn btn-primary" onclick="approveNow()" ${!cur.resume?'disabled':''}>Approve Email</button>
+    </div>`;
+}
+
+async function approveNow() {
+  if (!cur) return;
+  try {
+    await apiFetch('/api/drafts', { method: 'POST', json: { contact_id: cur.contact.id, subject: cur.subject, body: cur.body, resume_id: cur.resume ? cur.resume.id : null, approve: true } });
+    toast('Email approved!', 'success'); await loadPreview();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+init();
+</script>
+{% endblock %}
