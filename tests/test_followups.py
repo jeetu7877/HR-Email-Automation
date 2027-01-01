@@ -102,12 +102,13 @@ def app_ctx():
     os.environ["GEMINI_API_KEY"] = ""
     os.environ["GOOGLE_CLIENT_ID"] = "fake-cid"
     os.environ["GOOGLE_CLIENT_SECRET"] = "fake-sec"
+    from saas.security import rate_limiter
+    rate_limiter._hits.clear()
     db_path = pathlib.Path(td) / "followups.db"
     app = create_app(database_url_override=f"sqlite:///{db_path.as_posix()}")
     yield app
     app.state.engine.dispose()
     shutil.rmtree(td, ignore_errors=True)
-    from saas.security import rate_limiter
     rate_limiter._hits.clear()
 
 

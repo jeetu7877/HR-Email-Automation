@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { extractApiError, formatDateTime } from '../services/api';
 import { authService } from '../services/auth.service';
-import { analyticsService } from '../services/outreach.service';
+import { analyticsService, repliesService } from '../services/outreach.service';
 
 export const SettingsPage: React.FC = () => {
   const { session, refresh } = useAuth();
@@ -23,6 +23,7 @@ export const SettingsPage: React.FC = () => {
   const [pwForm, setPwForm] = useState({ current_password: '', new_password: '' });
 
   const sessQ = useQuery({ queryKey: ['sessions'], queryFn: authService.sessions });
+  const syncQ = useQuery({ queryKey: ['sync-history'], queryFn: authService.syncHistory, enabled: Boolean(session?.gmail.connected) });
 
   useEffect(() => {
     if (session) {
@@ -63,11 +64,79 @@ export const SettingsPage: React.FC = () => {
             <Button size="sm" variant="primary">{g?.connected ? 'Reconnect Gmail' : 'Connect Gmail'}</Button>
           </a>
           {g?.connected && (
-            <Button size="sm" variant="danger" onClick={async () => { if (!confirm('Disconnect Gmail?')) return; await authService.disconnectGmail(); await refresh(); toast.show('Gmail disconnected', 'success'); }}>
-              Disconnect
-            </Button>
+            <>
+              <Button
+                size="sm"
+                variant="dark"
+                disabled={!g.has_readonly_scope}
+                onClick={async () => {
+                  try {
+                    const r = await repliesService.sync();
+                    toast.show(r.ok ? `Synced! Checked ${r.messages_checked}, found ${r.replies_found} new repl${r.replies_found === 1 ? 'y' : 'ies'}` : r.error || 'Sync failed', r.ok ? 'success' : 'error');
+                    qc.invalidateQueries({ queryKey: ['sync-history'] });
+                    await refresh();
+                  } catch (e) { toast.show(extractApiError(e), 'error'); }
+                }}
+              >
+                Sync Replies Now
+              </Button>
+              <Button
+                size="sm"
+                onClick={async () => {
+                  try {
+                    await authService.toggleGmailSync(!g.sync_enabled);
+                    await refresh();
+                    qc.invalidateQueries({ queryKey: ['sync-history'] });
+                    toast.show(g.sync_enabled ? 'Auto-sync paused' : 'Auto-sync enabled', 'success');
+                  } catch (e) { toast.show(extractApiError(e), 'error'); }
+                }}
+              >
+                {g.sync_enabled ? 'Pause Auto-Sync' : 'Enable Auto-Sync'}
+              </Button>
+              <Button size="sm" variant="danger" onClick={async () => { if (!confirm('Disconnect Gmail?')) return; await authService.disconnectGmail(); await refresh(); toast.show('Gmail disconnected', 'success'); }}>
+                Disconnect
+              </Button>
+            </>
           )}
         </div>
+        {g?.connected && (
+          <div className="border-t border-slate-100 pt-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-slate-800">Gmail Sync History</span>
+              <span className="text-[11px] text-slate-500">
+                Last sync: {syncQ.data?.last_synced_at ? formatDateTime(syncQ.data.last_synced_at) : 'Never yet'}
+              </span>
+            </div>
+            {syncQ.data?.last_sync_error && (
+              <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-1.5 text-[11px] text-red-700 break-words">
+                {syncQ.data.last_sync_error}
+              </div>
+            )}
+            {(syncQ.data?.runs || []).length ? (
+              <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                <table className="w-full text-[11.5px] text-left min-w-[460px]">
+                  <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
+                    <tr><th className="p-2">Type</th><th className="p-2">Status</th><th className="p-2">Checked</th><th className="p-2">Replies</th><th className="p-2">Time</th><th className="p-2">Error</th></tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {(syncQ.data?.runs || []).map((run: any) => (
+                      <tr key={run.id}>
+                        <td className="p-2 capitalize">{run.sync_type}</td>
+                        <td className="p-2"><Badge tone={run.status === 'success' ? 'green' : 'red'}>{run.status}</Badge></td>
+                        <td className="p-2">{run.messages_checked}</td>
+                        <td className="p-2">{run.replies_found}</td>
+                        <td className="p-2 text-slate-500 whitespace-nowrap">{formatDateTime(run.started_at)}</td>
+                        <td className="p-2 text-red-600 max-w-[180px] truncate">{run.error_message || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="text-[11.5px] text-slate-500">No synchronization runs recorded yet.</div>
+            )}
+          </div>
+        )}
       </Card>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
