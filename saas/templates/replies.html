@@ -25,13 +25,13 @@
 </div>
 
 <div class="hc-card">
-  <div class="hc-between" style="margin-bottom:14px;">
-    <div class="hc-row" style="gap:6px;" id="filter-bar">
+  <div class="hc-between" style="margin-bottom:10px;gap:8px;">
+    <div class="hc-scroll-row" id="filter-bar">
       {% for flt in ["All", "Unread", "Interested", "Interview Scheduled", "Resume Requested", "Rejected", "Other"] %}
       <button class="btn btn-sm {% if flt=='All' %}btn-teal{% endif %}" data-filter="{{ flt }}" onclick="setFilter(this)">{{ flt }}</button>
       {% endfor %}
     </div>
-    <input id="r-search" class="hc-input" style="max-width:260px;" placeholder="Search company, HR or reply…" oninput="loadReplies()">
+    <input id="r-search" class="hc-input" style="max-width:240px;" placeholder="Search company, HR or reply…" oninput="loadReplies()">
   </div>
   <div id="replies-wrap"><div class="hc-empty">Loading replies…</div></div>
 </div>

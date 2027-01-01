@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Sign Up — {{ app_name }}</title>
-  <link rel="stylesheet" href="/static/css/app.css">
+  <title>Sign Up â€” {{ app_name }}</title>
+  <link rel="stylesheet" href="/static/css/app.css?v=3">
 </head>
 <body>
 <div class="hc-auth-wrap">
@@ -35,13 +35,13 @@
       <div class="hc-field">
         <label class="hc-label" for="password">Password (min 8 characters)</label>
         <div style="display:flex;gap:6px;">
-          <input id="password" name="password" type="password" class="hc-input" required minlength="8" placeholder="••••••••" style="flex:1;">
+          <input id="password" name="password" type="password" class="hc-input" required minlength="8" placeholder="â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢" style="flex:1;">
           <button type="button" class="btn btn-sm" style="height:44px;min-width:62px;" onclick="togglePw('password', this)">Show</button>
         </div>
       </div>
       <div class="hc-field">
         <label class="hc-label" for="confirm_password">Confirm Password</label>
-        <input id="confirm_password" name="confirm_password" type="password" class="hc-input" required minlength="8" placeholder="••••••••">
+        <input id="confirm_password" name="confirm_password" type="password" class="hc-input" required minlength="8" placeholder="â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢">
       </div>
       <button type="submit" class="btn btn-primary btn-block" style="height:42px;margin-top:4px;">Create Account</button>
     </form>

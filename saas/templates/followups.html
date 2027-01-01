@@ -45,15 +45,15 @@
 </div>
 
 <div class="hc-card">
-  <div class="hc-between" style="margin-bottom:14px;gap:10px;flex-wrap:wrap;">
-    <div class="hc-row" style="gap:6px;flex-wrap:wrap;">
+  <div class="hc-between" style="margin-bottom:10px;gap:8px;">
+    <div class="hc-scroll-row">
       <button class="btn btn-sm fu-filter btn-primary" data-f="All" onclick="setFilter('All')">All</button>
-      <button class="btn btn-sm fu-filter" data-f="draft_created" onclick="setFilter('draft_created')">Draft Created</button>
-      <button class="btn btn-sm fu-filter" data-f="cancelled_replied" onclick="setFilter('cancelled_replied')">Cancelled (Replied)</button>
+      <button class="btn btn-sm fu-filter" data-f="draft_created" onclick="setFilter('draft_created')">Draft Ready</button>
+      <button class="btn btn-sm fu-filter" data-f="cancelled_replied" onclick="setFilter('cancelled_replied')">Replied</button>
       <button class="btn btn-sm fu-filter" data-f="not_needed" onclick="setFilter('not_needed')">Not Needed</button>
       <button class="btn btn-sm fu-filter" data-f="error" onclick="setFilter('error')">Errors</button>
     </div>
-    <div id="fu-counts" class="hc-row" style="gap:6px;"></div>
+    <div id="fu-counts" class="hc-scroll-row"></div>
   </div>
 
   <div id="fu-table-wrap"><div class="hc-empty">Loading follow-up drafts…</div></div>
