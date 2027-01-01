@@ -38,7 +38,7 @@ def _restrict_file_permissions(path: Path) -> None:
         pass
 
 
-def _is_cloud_headless() -> bool:
+def is_cloud_headless() -> bool:
     """Return True when running inside a headless cloud host without loopback browser."""
     if os.getenv("RENDER") or os.getenv("DYNO") or os.getenv("RAILWAY_ENVIRONMENT"):
         return True
@@ -47,6 +47,9 @@ def _is_cloud_headless() -> bool:
     if os.name != "nt" and not os.getenv("DISPLAY") and os.getenv("PORT"):
         return True
     return False
+
+
+_is_cloud_headless = is_cloud_headless
 
 
 def _write_token_safely(token_path: Path, token_json: str) -> None:
@@ -184,8 +187,12 @@ def get_authenticated_email(creds: Credentials) -> str:
 
 def get_auth_status(credentials_path: Path, token_path: Path) -> Dict[str, Any]:
     """Return safe, non-sensitive OAuth connection status for UI display."""
-    has_client_file = credentials_path.exists() or bool(_load_json_from_env("GMAIL_CREDENTIALS_JSON"))
-    has_token_file = token_path.exists() or bool(_load_json_from_env("GMAIL_TOKEN_JSON"))
+    has_client_env = bool(_load_json_from_env("GMAIL_CREDENTIALS_JSON"))
+    has_token_env = bool(_load_json_from_env("GMAIL_TOKEN_JSON"))
+    has_client_file_disk = credentials_path.exists()
+    has_token_file_disk = token_path.exists()
+    has_client_file = has_client_file_disk or has_client_env
+    has_token_file = has_token_file_disk or has_token_env
     creds = load_saved_credentials(token_path) if has_token_file else None
     authenticated = bool(creds and creds.valid)
     email = get_authenticated_email(creds) if authenticated else ""
@@ -196,6 +203,9 @@ def get_auth_status(credentials_path: Path, token_path: Path) -> Dict[str, Any]:
         "email": email,
         "credentials_filename": credentials_path.name,
         "scopes": list(GMAIL_SCOPES),
+        "is_cloud": is_cloud_headless(),
+        "credential_source": "file" if has_client_file_disk else ("env" if has_client_env else "missing"),
+        "token_source": "file" if has_token_file_disk else ("env" if has_token_env else "missing"),
     }
 
 

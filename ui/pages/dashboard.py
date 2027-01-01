@@ -178,19 +178,29 @@ def render_dashboard_page(config: AppConfig, db: EmailDatabase) -> None:
                     """,
                     unsafe_allow_html=True,
                 )
-                gb1, gb2, _ = st.columns([1.2, 1, 0.8])
-                if auth["has_client_file"] and gb1.button(
-                    "Connect Gmail", type="primary", key="dash_gm_connect", width="stretch"
-                ):
-                    try:
-                        with st.spinner("Waiting for Google OAuth consent…"):
-                            authenticate_with_oauth(config.credentials_path, config.token_path)
+                if not auth["has_client_file"] and auth.get("is_cloud"):
+                    st.info(
+                        "Cloud mode: set `GMAIL_TOKEN_JSON` in Render → Environment (from your local `token.json`) "
+                        "to connect Gmail safely. Your local desktop data stays safely on your PC."
+                    )
+                    if st.button("Open Settings", key="dash_gm_manage_off", width="stretch"):
+                        st.session_state["active_page"] = "Settings"
                         st.rerun()
-                    except GmailAuthError as exc:
-                        st.error(str(exc))
-                if gb2.button("Manage", key="dash_gm_manage_off", width="stretch"):
-                    st.session_state["active_page"] = "Send Center"
-                    st.rerun()
+                else:
+                    gb1, gb2, _ = st.columns([1.2, 1, 0.8])
+                    if auth["has_client_file"] and not auth.get("is_cloud"):
+                        if gb1.button(
+                            "Connect Gmail", type="primary", key="dash_gm_connect", width="stretch"
+                        ):
+                            try:
+                                with st.spinner("Waiting for Google OAuth consent…"):
+                                    authenticate_with_oauth(config.credentials_path, config.token_path)
+                                st.rerun()
+                            except GmailAuthError as exc:
+                                st.error(str(exc))
+                    if gb2.button("Manage", key="dash_gm_manage_off", width="stretch"):
+                        st.session_state["active_page"] = "Send Center"
+                        st.rerun()
 
     with p_col:
         with st.container(border=True, key="profile_comp_card"):

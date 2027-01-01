@@ -358,6 +358,26 @@ def inject_design_system() -> None:
             gap: 10px !important;
         }
 
+        /* Fix Streamlit's default margin-bottom:-16px on stMarkdownContainer which collapses CSS Grid row tracks & causes card/input overlaps! */
+        .st-key-site_main [data-testid="stMarkdownContainer"],
+        .st-key-site_footer [data-testid="stMarkdownContainer"] {
+            margin-bottom: 0 !important;
+        }
+        .st-key-site_main [data-testid="stMarkdownContainer"] p {
+            margin-bottom: 4px !important;
+        }
+        .st-key-site_main [data-testid="stMarkdownContainer"] p:last-child {
+            margin-bottom: 0 !important;
+        }
+
+        /* Remove ugly double inner border on st.form inside bordered cards */
+        .stMain [data-testid="stForm"] {
+            border: none !important;
+            padding: 0 !important;
+            background: transparent !important;
+            box-shadow: none !important;
+        }
+
         /* ================= MAIN CONTENT AREA (flex: 1, max 1500px, clears fixed navbar) ================= */
         .st-key-site_main {
             flex: 1 0 auto !important;
@@ -914,23 +934,46 @@ def inject_design_system() -> None:
                 flex: 0 0 auto !important;
             }
 
-            /* 2-column compact KPI grid on normal phones (375px-767px) */
+            /* 2-column compact KPI grid on normal phones (375px-767px) with clean vertical gap */
+            .st-key-kpi_row {
+                margin-bottom: 4px !important;
+            }
             .st-key-kpi_row .stHorizontalBlock,
             .st-key-kpi_row [data-testid="stHorizontalBlock"] {
                 display: grid !important;
                 grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-                gap: 10px !important;
+                grid-auto-rows: auto !important;
+                row-gap: 12px !important;
+                column-gap: 10px !important;
+                align-items: stretch !important;
                 width: 100% !important;
             }
             .st-key-kpi_row [data-testid="stColumn"] {
                 width: 100% !important;
                 min-width: 0 !important;
                 height: auto !important;
+                overflow: visible !important;
+            }
+            .st-key-kpi_row [data-testid="stColumn"] > div,
+            .st-key-kpi_row [data-testid="stVerticalBlock"],
+            .st-key-kpi_row [data-testid="stElementContainer"] {
+                height: auto !important;
+                min-height: 0 !important;
+                gap: 0 !important;
+                margin: 0 !important;
             }
             .hc-wave-kpi {
-                min-height: 92px !important;
-                padding: 12px 12px 14px 12px !important;
+                min-height: 98px !important;
+                height: 100% !important;
+                padding: 13px 12px 15px 12px !important;
                 gap: 10px !important;
+                margin: 0 !important;
+            }
+            .hc-kpi {
+                min-height: 98px !important;
+                height: auto !important;
+                margin: 0 !important;
+                padding: 14px 14px !important;
             }
             .hc-wave-icon { width: 34px !important; height: 34px !important; }
             .hc-wave-val { font-size: 21px !important; }
@@ -938,19 +981,32 @@ def inject_design_system() -> None:
             .hc-wave-meta { font-size: 10.5px !important; }
             .hc-wave-svg { width: 74px !important; height: 42px !important; }
 
-            /* Stack ALL other main content & footer columns cleanly */
+            /* Stack ALL other main content & footer columns cleanly with zero overlap */
             .st-key-site_main [data-testid="stHorizontalBlock"],
             .st-key-site_footer [data-testid="stHorizontalBlock"],
             .st-key-account_drawer [data-testid="stHorizontalBlock"] {
                 display: grid !important;
                 grid-template-columns: minmax(0, 1fr) !important;
-                gap: 10px !important;
+                grid-auto-rows: auto !important;
+                row-gap: 12px !important;
+                column-gap: 0 !important;
+                align-items: stretch !important;
                 width: 100% !important;
             }
             /* Re-apply 2-col override for kpi_row after generic stack rule */
             .st-key-site_main .st-key-kpi_row [data-testid="stHorizontalBlock"] {
                 grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-                gap: 10px !important;
+                row-gap: 12px !important;
+                column-gap: 10px !important;
+            }
+            .st-key-test_verify_card [data-testid="stHorizontalBlock"],
+            .st-key-campaigns_card [data-testid="stHorizontalBlock"] {
+                align-items: stretch !important;
+                row-gap: 12px !important;
+            }
+            .st-key-test_verify_card [data-testid="stColumn"]:first-child,
+            .st-key-campaigns_card [data-testid="stColumn"]:first-child {
+                padding-bottom: 4px !important;
             }
             .st-key-site_main [data-testid="stColumn"],
             .st-key-site_footer [data-testid="stColumn"],
@@ -965,6 +1021,26 @@ def inject_design_system() -> None:
             .st-key-profile_comp_card {
                 min-height: auto !important;
                 height: auto !important;
+                padding: 16px 14px !important;
+            }
+            .st-key-test_verify_card,
+            .st-key-campaigns_card {
+                padding: 16px 14px !important;
+            }
+            .st-key-site_footer div[data-testid="stButton"] > button {
+                min-height: 34px !important;
+                height: 34px !important;
+                padding: 2px 0 !important;
+            }
+            .st-key-site_footer div[data-testid="stButton"] > button p {
+                font-size: 13.5px !important;
+            }
+            .st-key-site_footer [data-testid="stVerticalBlock"] {
+                gap: 6px !important;
+            }
+            .stMain code {
+                word-break: break-word !important;
+                overflow-wrap: anywhere !important;
             }
             .hc-welcome { padding: 15px 14px !important; flex-direction: column !important; align-items: flex-start !important; gap: 6px !important; }
             .hc-welcome-title { font-size: 19px !important; }

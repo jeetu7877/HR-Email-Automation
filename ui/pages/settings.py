@@ -27,9 +27,15 @@ def render_settings_page(config: AppConfig, db: EmailDatabase) -> None:
             unsafe_allow_html=True,
         )
         auth = get_auth_status(config.credentials_path, config.token_path)
+        env_mode = "Cloud (Headless)" if auth.get("is_cloud") else "Local Desktop"
+        st.write(f"**Runtime Mode:** `{env_mode}`")
         st.write(
-            f"**OAuth Client File:** `{auth['credentials_filename']}` — "
-            f"{'Present' if auth['has_client_file'] else 'Missing'}"
+            f"**OAuth Client (`{auth['credentials_filename']}`):** "
+            f"{'Configured (' + auth['credential_source'] + ')' if auth['has_client_file'] else 'Not configured'}"
+        )
+        st.write(
+            f"**OAuth Token (`token.json`):** "
+            f"{'Configured (' + auth['token_source'] + ')' if auth['has_token_file'] else 'Not configured'}"
         )
         st.write(f"**Connection Status:** {'Connected' if auth['authenticated'] else 'Disconnected'}")
         if auth["authenticated"]:
@@ -37,7 +43,16 @@ def render_settings_page(config: AppConfig, db: EmailDatabase) -> None:
         st.caption("Authorized scopes: " + ", ".join(auth["scopes"]))
 
         g1, g2 = st.columns(2)
-        if not auth["authenticated"] and auth["has_client_file"]:
+        if not auth["authenticated"] and auth.get("is_cloud"):
+            st.info(
+                "To connect Gmail on Render without committing secrets to GitHub:\n"
+                "1. Open your local project folder (where Gmail is already connected).\n"
+                "2. In **Render → Environment**, add secret **`GMAIL_TOKEN_JSON`** (paste full JSON of local `token.json`) "
+                "and optionally **`GMAIL_CREDENTIALS_JSON`** (from local `credentials.json`).\n"
+                "3. Save changes — Render auto-restarts and shows **Gmail Connected**.\n\n"
+                "*(Tip: Also set **`APP_PASSWORD`** in Render → Environment so only you can access your deployed CRM and Gmail!)*"
+            )
+        elif not auth["authenticated"] and auth["has_client_file"]:
             if g1.button("Connect Gmail (OAuth 2.0)", type="primary"):
                 try:
                     with st.spinner("Waiting for Google OAuth consent..."):
@@ -46,6 +61,10 @@ def render_settings_page(config: AppConfig, db: EmailDatabase) -> None:
                     st.rerun()
                 except GmailAuthError as exc:
                     st.error(str(exc))
+        elif not auth["authenticated"]:
+            st.warning(
+                "Place `credentials.json` (Google Cloud OAuth 2.0 Desktop App file) in the project root to connect Gmail locally."
+            )
         if auth["authenticated"]:
             if g2.button("Logout / Disconnect Gmail"):
                 disconnect_gmail(config.token_path)

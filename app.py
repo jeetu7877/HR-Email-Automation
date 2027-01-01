@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hmac
 import html
+import os
 
 import streamlit as st
 
@@ -290,8 +292,44 @@ def _render_footer(config) -> None:
         )
 
 
+def _check_app_password_gate() -> bool:
+    """Optional login gate activated whenever APP_PASSWORD env var is set (recommended on public hosts)."""
+    expected = os.getenv("APP_PASSWORD", "")
+    if not expected:
+        return True
+    if st.session_state.get("_app_authed") is True:
+        return True
+    st.markdown(
+        f"""
+        <div style="max-width:400px;margin:72px auto 18px auto;text-align:center;">
+            <div style="width:46px;height:46px;border-radius:12px;margin:0 auto 12px auto;
+                background:linear-gradient(135deg,#003B3B 0%,#079B91 45%,#5638F5 100%);
+                display:flex;align-items:center;justify-content:center;">
+                {icon_svg("send", 22, "#FFFFFF")}
+            </div>
+            <h1 style="font-size:22px;font-weight:800;color:#111827;margin:0;">{html.escape(APP_NAME)}</h1>
+            <p style="font-size:13px;color:#64748B;margin:6px 0 0 0;">Enter your access password to continue.</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    _, mid, _ = st.columns([1, 1.4, 1])
+    with mid:
+        with st.container(border=True):
+            pwd = st.text_input("Access Password", type="password", placeholder="Enter APP_PASSWORD", key="_app_pwd_in")
+            if st.button("Sign In", type="primary", width="stretch", key="_app_pwd_btn"):
+                if hmac.compare_digest(pwd, expected):
+                    st.session_state["_app_authed"] = True
+                    st.rerun()
+                else:
+                    st.error("Incorrect password.")
+    return False
+
+
 def main() -> None:
     inject_design_system()
+    if not _check_app_password_gate():
+        return
     config = load_config()
     db = EmailDatabase(config.database_path)
     auth = get_auth_status(config.credentials_path, config.token_path)

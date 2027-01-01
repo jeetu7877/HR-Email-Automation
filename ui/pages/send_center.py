@@ -277,7 +277,21 @@ def render_send_center_page(config: AppConfig, db: EmailDatabase) -> None:
                     except GmailAuthError as exc:
                         st.error(str(exc))
             else:
-                st.error("credentials.json missing from project root.")
+                if auth.get("is_cloud"):
+                    st.info(
+                        "**Cloud Gmail Setup (Render):** Interactive browser OAuth runs only on your local computer. "
+                        "Copy the contents of your local `token.json` into the **`GMAIL_TOKEN_JSON`** secret env var "
+                        "(and optionally `credentials.json` into `GMAIL_CREDENTIALS_JSON`) in **Render → Environment**, "
+                        "or mount them as Secret Files under `/etc/secrets/`."
+                    )
+                else:
+                    st.warning(
+                        "Place your Google Cloud OAuth 2.0 Desktop App file at `credentials.json` in the project root "
+                        "to enable **Connect Gmail (OAuth 2.0)**."
+                    )
+                if st.button("Open Settings", key="sc_open_settings_oauth"):
+                    st.session_state["active_page"] = "Settings"
+                    st.rerun()
 
     with right_col:
         with st.container(border=True, key="profile_comp_card"):
