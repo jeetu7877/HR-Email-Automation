@@ -48,6 +48,7 @@ export const App: React.FC = () => (
               <Route path="/forgot-password" element={<ForgotPasswordPage />} />
               <Route path="/reset-password" element={<ResetPasswordPage />} />
               <Route path="/verify-email" element={<VerifyEmailPage />} />
+              <Route path="/resend-verification" element={<VerifyEmailPage />} />
 
               <Route
                 element={
@@ -62,13 +63,17 @@ export const App: React.FC = () => (
                 <Route path="/generator" element={<GeneratorPage />} />
                 <Route path="/composer" element={<ComposerPage />} />
                 <Route path="/approvals" element={<ApprovalsPage />} />
+                <Route path="/preview" element={<ApprovalsPage />} />
                 <Route path="/campaigns" element={<CampaignsPage />} />
+                <Route path="/send-center" element={<CampaignsPage />} />
                 <Route path="/sent-emails" element={<SentEmailsPage />} />
                 <Route path="/replies" element={<RepliesPage />} />
                 <Route path="/follow-ups" element={<FollowUpDraftsPage />} />
                 <Route path="/templates" element={<TemplatesPage />} />
                 <Route path="/analytics" element={<AnalyticsPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
+                <Route path="/gmail" element={<SettingsPage />} />
+                <Route path="/profile" element={<SettingsPage />} />
                 <Route path="/" element={<Navigate to="/dashboard" replace />} />
               </Route>
 

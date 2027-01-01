@@ -9,8 +9,9 @@
 | `login()` | `POST /api/spa/auth/login` | **New (additive)** | CSRF |
 | `signup()` | `POST /api/spa/auth/signup` | **New (additive)** | CSRF |
 | `logout()` | `POST /api/spa/auth/logout` | **New (additive)** | Cookie session |
-| `verifyEmail()` | `POST /api/spa/auth/verify-email` | **New (additive)** | Token |
-| `resendVerification()` | `POST /api/spa/auth/resend-verification` | **New (additive)** | CSRF |
+| `verifyEmail()` | `POST /api/spa/auth/verify-email` | **New (additive)** | Link Token |
+| `verifyOtp()` | `POST /api/spa/auth/verify-otp` | **New (additive)** | CSRF (6-digit OTP, 15m TTL, max 5 wrong attempts) |
+| `resendVerification()` | `POST /api/spa/auth/resend-verification` | **New (additive)** | CSRF (60s server-side cooldown, anti-enumeration) |
 | `forgotPassword()` | `POST /api/spa/auth/forgot-password` | **New (additive)** | CSRF |
 | `resetPassword()` | `POST /api/spa/auth/reset-password` | **New (additive)** | CSRF + Token |
 | `sessions()` | `GET /api/spa/account/sessions` | **New (additive)** | Cookie session |

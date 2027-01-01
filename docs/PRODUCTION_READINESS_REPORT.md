@@ -3,9 +3,10 @@
 > Readiness assessment for the React + TypeScript + FastAPI migration (**local build complete; NOT yet deployed to Render**).
 
 ## 1. Test & Build Results
-- **Frontend production build (`npm run build`):** **PASS** (`tsc -b && vite build`, 0 errors, `19.12s`).
-- **Backend regression tests (`pytest -v tests/test_spa_api.py tests/test_followups.py tests/test_replies_and_personalization.py`):** **6/6 PASS** (`20.85s`).
-  - Verified `/api/spa/me`, CSRF, signup, unverified login block, login, dashboard, templates CRUD, campaigns, analytics, sessions, logout, AND confirmed legacy Jinja `/dashboard` still returns `200`.
+- **Frontend production build (`npm run typecheck && npm run build`):** **PASS** (0 errors, `23.02s`).
+- **Backend regression & verification tests (`pytest -v tests/test_email_verification.py tests/test_spa_api.py tests/test_saas.py`):** **8/8 PASS** (`31.50s`).
+  - Covers OTP lifecycle (hashed storage, 15-min expiry, single-use, 60s resend cooldown, 5-attempt lock, honest `accepted_brevo` vs `failed_not_configured` status, anti-enumeration), SPA APIs, and legacy Jinja `/dashboard` coexistence.
+- **Live Brevo inbox delivery (controlled account):** **NOT TESTED locally** — `BREVO_API_KEY` and verified `SMTP_FROM_EMAIL` are not configured in local `.env`. See [FUNCTIONAL_QA_REPORT.md](FUNCTIONAL_QA_REPORT.md) for root causes & acceptance vs delivery distinction.
 - **Responsive browser QA (`/login`, `/signup`):** **PASS** at `320×568`, `360×800`, `768×1024`, and `1366×768` (zero horizontal overflow, zero clipping, zero console errors).
 
 ## 2. How to Run Locally (Two Terminals)

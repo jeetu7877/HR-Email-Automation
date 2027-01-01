@@ -97,6 +97,11 @@ def init_database(engine: Engine) -> None:
             ("email_drafts", "personalization_notes", "TEXT NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''"),
             ("user_settings", "followup_enabled", "BOOLEAN NOT NULL DEFAULT TRUE", "INTEGER NOT NULL DEFAULT 1"),
             ("user_settings", "followup_delay_days", "INTEGER NOT NULL DEFAULT 5", "INTEGER NOT NULL DEFAULT 5"),
+            ("email_verification_tokens", "otp_hash", "VARCHAR(64)", "VARCHAR(64)"),
+            ("email_verification_tokens", "failed_attempts", "INTEGER NOT NULL DEFAULT 0", "INTEGER NOT NULL DEFAULT 0"),
+            ("email_verification_tokens", "delivery_status", "VARCHAR(40) NOT NULL DEFAULT 'pending'", "VARCHAR(40) NOT NULL DEFAULT 'pending'"),
+            ("email_verification_tokens", "provider_message_id", "VARCHAR(160) NOT NULL DEFAULT ''", "VARCHAR(160) NOT NULL DEFAULT ''"),
+            ("email_verification_tokens", "otp_expires_at", "TIMESTAMPTZ", "DATETIME"),
         ]
         for tbl, col, pg_t, sq_t in migrations:
             _add_column_if_missing(conn, dialect, tbl, col, pg_t, sq_t)

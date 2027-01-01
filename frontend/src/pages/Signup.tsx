@@ -1,27 +1,31 @@
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Send } from 'lucide-react';
 import { Button, Card, Input } from '../components/common/UI';
 import { extractApiError } from '../services/api';
 import { authService } from '../services/auth.service';
 
 export const SignupPage: React.FC = () => {
+  const navigate = useNavigate();
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState('');
-  const [msg, setMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    setMsg('');
     setSubmitting(true);
     try {
       const r = await authService.signup({ full_name: fullName, email, password, confirm_password: confirm });
-      setMsg(r.message);
+      const qs = new URLSearchParams({
+        email: r.email || email.trim().toLowerCase(),
+        status: r.delivery_status || (r.email_sent ? 'accepted' : 'failed_not_configured'),
+        cooldown: String(r.cooldown_seconds || 60),
+      });
+      navigate(`/verify-email?${qs.toString()}`, { replace: true });
     } catch (err) {
       setError(extractApiError(err));
     } finally {
@@ -43,7 +47,6 @@ export const SignupPage: React.FC = () => {
         </div>
 
         {error && <div className="mb-3 rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700">{error}</div>}
-        {msg && <div className="mb-3 rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-700">{msg}</div>}
 
         <form onSubmit={handleSubmit} className="space-y-3">
           <Input id="name" label="Full Name" value={fullName} onChange={(e) => setFullName(e.target.value)} required placeholder="Your name" />

@@ -12,6 +12,15 @@ export default defineConfig({
       '/healthz': { target: 'http://127.0.0.1:8000', changeOrigin: false },
     },
   },
+  preview: {
+    port: 4173,
+    proxy: {
+      '/api': { target: 'http://127.0.0.1:8000', changeOrigin: false },
+      '/auth/google': { target: 'http://127.0.0.1:8000', changeOrigin: false },
+      '/integrations/gmail': { target: 'http://127.0.0.1:8000', changeOrigin: false },
+      '/healthz': { target: 'http://127.0.0.1:8000', changeOrigin: false },
+    },
+  },
   build: {
     outDir: 'dist',
     sourcemap: false,

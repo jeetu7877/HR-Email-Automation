@@ -102,6 +102,7 @@ class Settings:
     owner_email: str
     # Optional React SPA origin (CORS + OAuth post-login redirect)
     cors_origins: str
+    frontend_url: str
 
     @property
     def is_postgres(self) -> bool:
@@ -152,6 +153,10 @@ def load_settings() -> Settings:
         or f"{base_url}/integrations/gmail/callback"
     )
 
+    frontend_url = (os.getenv("FRONTEND_URL") or base_url).rstrip("/")
+    if is_prod and any(h in frontend_url.lower() for h in ("localhost", "127.0.0.1")):
+        frontend_url = base_url
+
     return Settings(
         app_name=APP_NAME,
         app_env=app_env,
@@ -185,4 +190,5 @@ def load_settings() -> Settings:
         max_import_mb=_int_env("MAX_IMPORT_MB", 15, 1, 50),
         owner_email=os.getenv("OWNER_EMAIL", "").strip().lower(),
         cors_origins=os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").strip(),
+        frontend_url=frontend_url,
     )

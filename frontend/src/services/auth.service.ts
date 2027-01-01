@@ -13,7 +13,15 @@ export const authService = {
   },
   async signup(payload: { full_name: string; email: string; password: string; confirm_password: string }) {
     await ensureCsrfCookie();
-    const { data } = await api.post<{ ok: boolean; email_sent: boolean; message: string }>('/api/spa/auth/signup', payload);
+    const { data } = await api.post<{
+      ok: boolean;
+      email: string;
+      email_sent: boolean;
+      delivery_status: string;
+      cooldown_seconds: number;
+      otp_expires_minutes: number;
+      message: string;
+    }>('/api/spa/auth/signup', payload);
     return data;
   },
   async logout() {
@@ -23,9 +31,20 @@ export const authService = {
     const { data } = await api.post<{ ok: boolean; message: string }>('/api/spa/auth/verify-email', { token });
     return data;
   },
+  async verifyOtp(email: string, otp: string) {
+    await ensureCsrfCookie();
+    const { data } = await api.post<{ ok: boolean; message: string }>('/api/spa/auth/verify-otp', { email, otp });
+    return data;
+  },
   async resendVerification(email: string) {
     await ensureCsrfCookie();
-    const { data } = await api.post<{ ok: boolean; message: string }>('/api/spa/auth/resend-verification', { email });
+    const { data } = await api.post<{
+      ok: boolean;
+      email_sent?: boolean | null;
+      delivery_status?: string;
+      cooldown_seconds?: number;
+      message: string;
+    }>('/api/spa/auth/resend-verification', { email });
     return data;
   },
   async forgotPassword(email: string) {

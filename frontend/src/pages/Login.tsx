@@ -50,7 +50,19 @@ export const LoginPage: React.FC = () => {
         <h2 className="text-lg font-bold text-slate-900 mb-1">Sign in to your workspace</h2>
         <p className="text-xs text-slate-500 mb-4">Your contacts, Gmail tokens, and replies remain strictly private.</p>
 
-        {error && <div className="mb-3 rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700">{error}</div>}
+        {error && (
+          <div className="mb-3 rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700 space-y-1">
+            <div>{error}</div>
+            {error.toLowerCase().includes('verify your email') && (
+              <Link
+                to={`/verify-email?email=${encodeURIComponent(email.trim().toLowerCase())}`}
+                className="inline-block font-semibold text-indigo-700 underline"
+              >
+                Verify email or resend verification link &rarr;
+              </Link>
+            )}
+          </div>
+        )}
         {params.get('msg') && <div className="mb-3 rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-700">{params.get('msg')}</div>}
 
         <form onSubmit={handleSubmit} className="space-y-3">

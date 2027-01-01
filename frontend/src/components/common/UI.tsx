@@ -9,7 +9,7 @@ export const Button: React.FC<
 > = ({ variant = 'default', size = 'md', className = '', type = 'button', ...props }) => {
   const styles: Record<BtnVariant, string> = {
     default: 'bg-white text-slate-800 border border-slate-200 hover:bg-slate-50',
-    primary: 'bg-indigo-600 text-white border border-transparent hover:bg-indigo-700 shadow-sm',
+    primary: 'bg-[#5638F5] text-white border border-transparent hover:bg-[#492CE0] shadow-sm',
     dark: 'bg-slate-900 text-white border border-transparent hover:bg-slate-800',
     danger: 'bg-red-50 text-red-700 border border-red-200 hover:bg-red-100',
     ghost: 'bg-transparent text-slate-600 border border-transparent hover:bg-slate-100',

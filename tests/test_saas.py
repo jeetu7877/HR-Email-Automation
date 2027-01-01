@@ -253,10 +253,18 @@ def test_unverified_login_blocked_resend_single_use_and_replace_pdf(saas_env):
             expires_at=datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=1),
         ))
     ok_v = c.get("/verify-email?token=raw-test-token-12345")
-    assert ok_v.status_code == 200 and "Email Verified" in ok_v.text
-    # Second use MUST fail (single-use!)
-    reuse_v = c.get("/verify-email?token=raw-test-token-12345")
-    assert reuse_v.status_code == 400
+    if 'id="root"' in ok_v.text:
+        # When React SPA dist is built, /verify-email serves the SPA shell and calls POST /api/spa/auth/verify-email
+        assert ok_v.status_code == 200
+        api_ok = c.post("/api/spa/auth/verify-email", json={"token": "raw-test-token-12345"}, headers={"X-CSRF-Token": csrf})
+        assert api_ok.status_code == 200 and api_ok.json().get("ok") is True
+        reuse_v = c.post("/api/spa/auth/verify-email", json={"token": "raw-test-token-12345"}, headers={"X-CSRF-Token": csrf})
+        assert reuse_v.status_code == 400
+    else:
+        assert ok_v.status_code == 200 and "Email Verified" in ok_v.text
+        # Second use MUST fail (single-use!)
+        reuse_v = c.get("/verify-email?token=raw-test-token-12345")
+        assert reuse_v.status_code == 400
 
     # Now login succeeds!
     good_login = c.post("/login", data={"email": "vt@example.com", "password": "Password123!", "csrf_token": csrf}, follow_redirects=False)

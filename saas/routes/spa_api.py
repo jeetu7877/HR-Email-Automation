@@ -7,6 +7,7 @@ Does NOT alter or remove any existing Jinja SSR or /api/* route.
 from __future__ import annotations
 
 import datetime
+import secrets
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -15,7 +16,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 
 from saas.config import Settings
-from saas.crypto import hash_password, needs_rehash, sha256_hex, verify_password
+from saas.crypto import constant_time_eq, generate_token, hash_password, needs_rehash, sha256_hex, verify_password
 from saas.db import system_session, tenant_session
 from saas.email_utils import validate_email_addr
 from saas.mailer import send_password_reset_email, send_verification_email, send_welcome_email
@@ -220,6 +221,69 @@ class SignupIn(BaseModel):
     confirm_password: str
 
 
+OTP_EXPIRY_MINUTES = 15
+LINK_EXPIRY_MINUTES = 30
+RESEND_COOLDOWN_SECONDS = 60
+MAX_OTP_ATTEMPTS = 5
+
+
+def _otp_digest(user_id: str, otp_code: str) -> str:
+    return sha256_hex(f"otp:{user_id}:{otp_code.strip()}")
+
+
+def _issue_verification_credentials(db, user_id: str) -> tuple[str, str, str]:
+    """Invalidate older unused tokens and issue a fresh hashed link token + 6-digit OTP.
+
+    Returns (token_row_id, raw_link_token, raw_otp_code). Raw values are never stored or logged.
+    """
+    now = datetime.datetime.now(datetime.timezone.utc)
+    older = db.execute(
+        select(EmailVerificationToken).where(
+            EmailVerificationToken.user_id == user_id,
+            EmailVerificationToken.used_at.is_(None),
+        )
+    ).scalars().all()
+    for row in older:
+        row.used_at = now
+    raw_token = generate_token(32)
+    raw_otp = f"{secrets.randbelow(1_000_000):06d}"
+    tok = EmailVerificationToken(
+        user_id=user_id,
+        token_hash=sha256_hex(raw_token),
+        otp_hash=_otp_digest(user_id, raw_otp),
+        failed_attempts=0,
+        delivery_status="pending",
+        provider_message_id="",
+        expires_at=now + datetime.timedelta(minutes=LINK_EXPIRY_MINUTES),
+        otp_expires_at=now + datetime.timedelta(minutes=OTP_EXPIRY_MINUTES),
+    )
+    db.add(tok)
+    db.flush()
+    return tok.id, raw_token, raw_otp
+
+
+def _parse_delivery_info(sent_ok: bool, info: str) -> tuple[str, str]:
+    """Map mailer return value into honest (delivery_status, provider_message_id)."""
+    if sent_ok:
+        if ":" in info:
+            st, mid = info.split(":", 1)
+            return st[:40], mid[:150]
+        return (info or "accepted")[:40], ""
+    if info == "email_provider_not_configured":
+        return "failed_not_configured", ""
+    return f"failed:{info}"[:40], ""
+
+
+def _record_delivery_status(session_factory, token_row_id: str, delivery_status: str, provider_message_id: str) -> None:
+    if not token_row_id:
+        return
+    with system_session(session_factory) as db:
+        tok = db.execute(select(EmailVerificationToken).where(EmailVerificationToken.id == token_row_id)).scalar_one_or_none()
+        if tok:
+            tok.delivery_status = delivery_status
+            tok.provider_message_id = provider_message_id
+
+
 @router.post("/auth/signup", status_code=201)
 def spa_signup(request: Request, payload: SignupIn):
     settings: Settings = request.app.state.settings
@@ -251,19 +315,30 @@ def spa_signup(request: Request, payload: SignupIn):
         db.add(user)
         db.flush()
         _provision_new_user_records(db, user, full_name=clean_name, plan="owner" if is_owner else "free")
-        verify_raw = _create_verification_token(db, user.id, "verify_email", hours=24)
+        tok_id, verify_raw, otp_raw = _issue_verification_credentials(db, user.id)
         uid = user.id
 
-    verify_url = f"{settings.app_base_url}/verify-email?token={verify_raw}"
-    sent_ok, sent_info = send_verification_email(settings, norm_email, clean_name, verify_url)
-    log_audit(request, "user.signup_spa", user_id=uid, resource="users", details=f"smtp={sent_info}")
+    verify_url = f"{settings.frontend_url}/verify-email?token={verify_raw}"
+    sent_ok, sent_info = send_verification_email(settings, norm_email, clean_name, verify_url, otp_code=otp_raw)
+    delivery_status, provider_msg_id = _parse_delivery_info(sent_ok, sent_info)
+    _record_delivery_status(request.app.state.session_factory, tok_id, delivery_status, provider_msg_id)
+    log_audit(request, "user.signup_spa", user_id=uid, resource="users", details=f"delivery_status={delivery_status}")
     return {
         "ok": True,
+        "email": norm_email,
         "email_sent": sent_ok,
+        "delivery_status": delivery_status,
+        "cooldown_seconds": RESEND_COOLDOWN_SECONDS,
+        "otp_expires_minutes": OTP_EXPIRY_MINUTES,
+        "link_expires_minutes": LINK_EXPIRY_MINUTES,
         "message": (
-            "Account created! Check your inbox for the verification link before signing in."
+            "Account created! Verification email was accepted by our mail provider. Check your inbox and spam folder for the 6-digit code or verification link."
             if sent_ok
-            else "Account created, but email delivery is not configured yet. Please contact the administrator."
+            else (
+                "Account created, but the transactional email provider is not configured on this server (set BREVO_API_KEY and SMTP_FROM_EMAIL)."
+                if delivery_status == "failed_not_configured"
+                else "Account created, but the email provider rejected the verification email. Please try resending in 60 seconds or check provider configuration."
+            )
         ),
     }
 
@@ -312,6 +387,67 @@ def spa_verify_email(request: Request, payload: TokenIn):
     return {"ok": True, "message": "Email verified successfully! You can now sign in."}
 
 
+class VerifyOtpIn(BaseModel):
+    email: str
+    otp: str
+
+
+@router.post("/auth/verify-otp")
+def spa_verify_otp(request: Request, payload: VerifyOtpIn):
+    """Verify account using the 6-digit OTP (hashed, single-use, 15-min expiry, max 5 wrong attempts)."""
+    settings: Settings = request.app.state.settings
+    enforce_rate_limit(request, "verify_otp", 15, 300)
+    verify_csrf(request)
+    ok, norm_email, _ = validate_email_addr(payload.email)
+    otp_clean = (payload.otp or "").strip()
+    if not ok or not otp_clean.isdigit() or len(otp_clean) != 6:
+        raise HTTPException(status_code=400, detail="Enter a valid email address and 6-digit verification code.")
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+    welcome_email = ""
+    welcome_name = ""
+    with system_session(request.app.state.session_factory) as db:
+        user = db.execute(select(User).where(User.email == norm_email)).scalar_one_or_none()
+        if not user or not user.is_active or user.is_verified:
+            raise HTTPException(status_code=400, detail="Invalid or expired verification code.")
+        tok = db.execute(
+            select(EmailVerificationToken)
+            .where(EmailVerificationToken.user_id == user.id, EmailVerificationToken.used_at.is_(None))
+            .order_by(EmailVerificationToken.created_at.desc())
+        ).scalars().first()
+        if not tok or not tok.otp_hash:
+            raise HTTPException(status_code=400, detail="Invalid or expired verification code. Request a new code.")
+        otp_exp = _utc(tok.otp_expires_at or tok.expires_at)
+        if not otp_exp or otp_exp <= now:
+            tok.used_at = now
+            raise HTTPException(status_code=400, detail="Verification code expired. Please request a new code.")
+        if tok.failed_attempts >= MAX_OTP_ATTEMPTS:
+            tok.used_at = now
+            raise HTTPException(status_code=429, detail="Too many incorrect attempts. Please request a new verification code.")
+
+        expected_hash = _otp_digest(user.id, otp_clean)
+        if not constant_time_eq(expected_hash, tok.otp_hash):
+            tok.failed_attempts += 1
+            remaining = max(0, MAX_OTP_ATTEMPTS - tok.failed_attempts)
+            if tok.failed_attempts >= MAX_OTP_ATTEMPTS:
+                tok.used_at = now
+                db.commit()
+                raise HTTPException(status_code=429, detail="Too many incorrect attempts. Code invalidated — please resend a new code.")
+            db.commit()
+            raise HTTPException(status_code=400, detail=f"Incorrect verification code. {remaining} attempt(s) remaining.")
+
+        tok.used_at = now
+        user.is_verified = True
+        prof = db.execute(select(UserProfile).where(UserProfile.user_id == user.id)).scalar_one_or_none()
+        welcome_email = user.email
+        welcome_name = prof.full_name if prof else ""
+        uid = user.id
+
+    log_audit(request, "user.verified_otp", user_id=uid, resource="auth")
+    send_welcome_email(settings, welcome_email, welcome_name)
+    return {"ok": True, "message": "Email verified successfully! You can now sign in."}
+
+
 class EmailOnlyIn(BaseModel):
     email: str
 
@@ -319,21 +455,60 @@ class EmailOnlyIn(BaseModel):
 @router.post("/auth/resend-verification")
 def spa_resend_verification(request: Request, payload: EmailOnlyIn):
     settings: Settings = request.app.state.settings
-    enforce_rate_limit(request, "resend_verify", 5, 300)
+    enforce_rate_limit(request, "resend_verify", 6, 300)
     verify_csrf(request)
     ok, norm_email, _ = validate_email_addr(payload.email)
+    tok_id = ""
     verify_raw = ""
+    otp_raw = ""
     full_name = ""
+    now = datetime.datetime.now(datetime.timezone.utc)
     if ok:
         with system_session(request.app.state.session_factory) as db:
             user = db.execute(select(User).where(User.email == norm_email)).scalar_one_or_none()
             if user and user.is_active and not user.is_verified:
+                latest = db.execute(
+                    select(EmailVerificationToken)
+                    .where(EmailVerificationToken.user_id == user.id)
+                    .order_by(EmailVerificationToken.created_at.desc())
+                ).scalars().first()
+                if latest and latest.created_at:
+                    elapsed = (now - (_utc(latest.created_at) or now)).total_seconds()
+                    if elapsed < RESEND_COOLDOWN_SECONDS:
+                        wait_s = max(1, int(RESEND_COOLDOWN_SECONDS - elapsed))
+                        raise HTTPException(status_code=429, detail=f"Please wait {wait_s} seconds before requesting another code.")
                 prof = db.execute(select(UserProfile).where(UserProfile.user_id == user.id)).scalar_one_or_none()
                 full_name = prof.full_name if prof else ""
-                verify_raw = _create_verification_token(db, user.id, "verify_email", hours=24)
+                tok_id, verify_raw, otp_raw = _issue_verification_credentials(db, user.id)
         if verify_raw:
-            send_verification_email(settings, norm_email, full_name, f"{settings.app_base_url}/verify-email?token={verify_raw}")
-    return {"ok": True, "message": "If an unverified account exists for that email, a new verification link has been sent."}
+            sent_ok, sent_info = send_verification_email(
+                settings,
+                norm_email,
+                full_name,
+                f"{settings.frontend_url}/verify-email?token={verify_raw}",
+                otp_code=otp_raw,
+            )
+            delivery_status, provider_msg_id = _parse_delivery_info(sent_ok, sent_info)
+            _record_delivery_status(request.app.state.session_factory, tok_id, delivery_status, provider_msg_id)
+            if not sent_ok:
+                return {
+                    "ok": True,
+                    "email_sent": False,
+                    "delivery_status": delivery_status,
+                    "cooldown_seconds": RESEND_COOLDOWN_SECONDS,
+                    "message": (
+                        "Email provider is not configured on this server (set BREVO_API_KEY and SMTP_FROM_EMAIL)."
+                        if delivery_status == "failed_not_configured"
+                        else "Email provider rejected the verification message. Please try again later."
+                    ),
+                }
+    return {
+        "ok": True,
+        "email_sent": True if verify_raw else None,
+        "delivery_status": "accepted" if verify_raw else "generic",
+        "cooldown_seconds": RESEND_COOLDOWN_SECONDS,
+        "message": "If an unverified account exists for that email, a new 6-digit verification code and link have been sent.",
+    }
 
 
 @router.post("/auth/forgot-password")

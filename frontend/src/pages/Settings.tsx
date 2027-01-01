@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
 import { Badge, Button, Card, Input, PageHeader, Textarea } from '../components/common/UI';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -9,8 +10,10 @@ import { analyticsService, repliesService } from '../services/outreach.service';
 
 export const SettingsPage: React.FC = () => {
   const { session, refresh } = useAuth();
+  const [params] = useSearchParams();
   const qc = useQueryClient();
   const toast = useToast();
+  const [gmailHint, setGmailHint] = useState('');
 
   const [profile, setProfile] = useState({
     full_name: '', phone: '', institution: '', degree: '', branch: '', graduation_year: '', cgpa: '',
@@ -27,6 +30,7 @@ export const SettingsPage: React.FC = () => {
 
   useEffect(() => {
     if (session) {
+      setGmailHint(session.gmail.email || session.user.email || '');
       setProfile({ ...profile, ...session.profile });
       setSendSet({
         default_subject: session.settings.default_subject,
@@ -47,6 +51,13 @@ export const SettingsPage: React.FC = () => {
     <div className="space-y-4">
       <PageHeader title="Settings" subtitle="Manage your Gmail connection, sender profile, outreach limits, and security." />
 
+      {params.get('error') && (
+        <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-2.5 text-xs text-red-800">{params.get('error')}</div>
+      )}
+      {params.get('msg') && (
+        <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-xs text-emerald-800">{params.get('msg')}</div>
+      )}
+
       <Card className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -59,10 +70,22 @@ export const SettingsPage: React.FC = () => {
             <Badge tone={g?.has_readonly_scope ? 'green' : 'amber'}>Replies</Badge>
           </div>
         </div>
+        {!session?.features.google_oauth_enabled ? (
+          <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2.5 text-xs text-amber-900 leading-relaxed">
+            <strong>Google OAuth not configured on this server yet.</strong> Add <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code> to your server environment variables (and restart/redeploy). Make sure this redirect URI is added in Google Cloud Console:<br />
+            <code className="break-all">{`${window.location.origin}/integrations/gmail/callback`}</code>
+          </div>
+        ) : (
+          <div className="flex flex-col sm:flex-row sm:items-end gap-2">
+            <div className="flex-1 max-w-sm">
+              <Input label="Your Gmail Address" type="email" value={gmailHint} onChange={(e) => setGmailHint(e.target.value)} placeholder="you@gmail.com" />
+            </div>
+            <a href={`/integrations/gmail/connect?email=${encodeURIComponent(gmailHint || g?.email || session?.user.email || '')}`}>
+              <Button size="md" variant="primary">{g?.connected ? 'Reconnect Gmail' : 'Connect Gmail with Google →'}</Button>
+            </a>
+          </div>
+        )}
         <div className="flex items-center gap-2 flex-wrap">
-          <a href={`/integrations/gmail/connect?email=${encodeURIComponent(g?.email || session?.user.email || '')}`}>
-            <Button size="sm" variant="primary">{g?.connected ? 'Reconnect Gmail' : 'Connect Gmail'}</Button>
-          </a>
           {g?.connected && (
             <>
               <Button

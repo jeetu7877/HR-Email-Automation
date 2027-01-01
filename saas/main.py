@@ -9,7 +9,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -23,6 +23,7 @@ from saas.routes import api as api_routes
 from saas.routes import auth as auth_routes
 from saas.routes import pages as page_routes
 from saas.routes import spa_api as spa_api_routes
+from saas.security import ensure_csrf_cookie, resolve_authenticated_user
 
 SAAS_DIR = Path(__file__).resolve().parent
 logger = logging.getLogger(__name__)
@@ -107,6 +108,60 @@ def create_app(database_url_override: str | None = None) -> FastAPI:
             allow_headers=["*"],
         )
     app.mount("/static", StaticFiles(directory=str(SAAS_DIR / "static")), name="static")
+
+    # Same-origin React SPA serving (preserves saas/templates/ & saas/static/ intact as fallback!)
+    spa_dist = SAAS_DIR.parent / "frontend" / "dist"
+    spa_index = spa_dist / "index.html"
+    spa_assets = spa_dist / "assets"
+    if spa_assets.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(spa_assets)), name="spa_assets")
+
+    if spa_index.is_file():
+        spa_public_paths = (
+            "/",
+            "/login",
+            "/signup",
+            "/forgot-password",
+            "/reset-password",
+            "/verify-email",
+            "/resend-verification",
+        )
+        spa_protected_paths = (
+            "/dashboard",
+            "/contacts",
+            "/resumes",
+            "/generator",
+            "/composer",
+            "/preview",
+            "/approvals",
+            "/campaigns",
+            "/send-center",
+            "/sent-emails",
+            "/replies",
+            "/follow-ups",
+            "/templates",
+            "/analytics",
+            "/gmail",
+            "/profile",
+            "/settings",
+        )
+
+        def _serve_spa_public(request: Request):
+            resp = FileResponse(str(spa_index), media_type="text/html", headers={"Cache-Control": "no-cache"})
+            ensure_csrf_cookie(request, resp, request.app.state.settings)
+            return resp
+
+        def _serve_spa_protected(request: Request):
+            if not resolve_authenticated_user(request):
+                return RedirectResponse(url="/login", status_code=302)
+            resp = FileResponse(str(spa_index), media_type="text/html", headers={"Cache-Control": "no-cache"})
+            ensure_csrf_cookie(request, resp, request.app.state.settings)
+            return resp
+
+        for _route_path in spa_public_paths:
+            app.add_api_route(_route_path, _serve_spa_public, methods=["GET"], include_in_schema=False)
+        for _route_path in spa_protected_paths:
+            app.add_api_route(_route_path, _serve_spa_protected, methods=["GET"], include_in_schema=False)
 
     app.include_router(auth_routes.router)
     app.include_router(page_routes.router)

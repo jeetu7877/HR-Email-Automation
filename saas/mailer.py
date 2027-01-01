@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 def _send_via_brevo(settings: Settings, to_email: str, subject: str, text_body: str, html_body: str) -> tuple[bool, str]:
     sender_email = settings.smtp_from_email
     if not sender_email:
+        logger.error("Brevo configured but SMTP_FROM_EMAIL is empty.")
         return False, "brevo_missing_sender_email"
     try:
         with httpx.Client(timeout=15.0) as client:
@@ -42,12 +43,23 @@ def _send_via_brevo(settings: Settings, to_email: str, subject: str, text_body: 
                 },
             )
         if resp.status_code in (200, 201, 202):
-            return True, "sent_brevo"
-        logger.error("Brevo API error HTTP %s: %s", resp.status_code, resp.text[:300])
-        return False, f"brevo_http_{resp.status_code}"
+            msg_id = ""
+            try:
+                msg_id = str((resp.json() or {}).get("messageId", "") or "").strip()[:150]
+            except Exception:
+                msg_id = ""
+            # Note: HTTP 201 means Brevo ACCEPTED the message for relay — not guaranteed inbox delivery yet.
+            return True, f"accepted_brevo:{msg_id}" if msg_id else "accepted_brevo"
+        err_code = f"brevo_http_{resp.status_code}"
+        if resp.status_code in (401, 403):
+            err_code = f"brevo_auth_error_{resp.status_code}"
+        elif resp.status_code == 400 and "sender" in (resp.text or "").lower():
+            err_code = "brevo_sender_unverified"
+        logger.error("Brevo API rejected email (HTTP %s, code=%s): %s", resp.status_code, err_code, resp.text[:300])
+        return False, err_code
     except Exception as exc:
-        logger.error("Brevo API exception: %s", exc)
-        return False, str(exc)
+        logger.error("Brevo API exception: %s", type(exc).__name__)
+        return False, f"brevo_network_error:{type(exc).__name__}"
 
 
 def _send_via_resend(settings: Settings, to_email: str, subject: str, text_body: str, html_body: str) -> tuple[bool, str]:
@@ -149,22 +161,42 @@ def _auth_email_shell(settings: Settings, heading: str, body_html: str, cta_labe
     """
 
 
-def send_verification_email(settings: Settings, to_email: str, name: str, verify_url: str) -> tuple[bool, str]:
+def send_verification_email(
+    settings: Settings,
+    to_email: str,
+    name: str,
+    verify_url: str,
+    otp_code: str = "",
+) -> tuple[bool, str]:
     greeting = f"Hi {html.escape(name)}," if name else "Hi there,"
+    otp_text = f"\nYour 6-digit verification code (expires in 15 minutes): {otp_code}\n" if otp_code else ""
+    otp_html = (
+        f'<div style="margin:18px 0;padding:14px 18px;border:1px dashed #6366F1;border-radius:10px;background:#EEF2FF;text-align:center;">'
+        f'<div style="font-size:11px;color:#4338CA;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;">Verification Code (15 min)</div>'
+        f'<div style="font-size:28px;font-weight:800;letter-spacing:0.25em;color:#0F172A;margin-top:4px;">{html.escape(otp_code)}</div>'
+        f'</div>'
+        if otp_code
+        else ""
+    )
     text_body = (
-        f"Welcome to {settings.app_name}!\n\n"
-        f"Please verify your email address by visiting:\n{verify_url}\n\n"
-        "This link expires in 24 hours. If you did not sign up, you can ignore this email."
+        f"Welcome to {settings.app_name}!\n"
+        f"\nVerify your email address by clicking this link (expires in 30 minutes):\n{verify_url}\n"
+        f"{otp_text}\n"
+        "If you did not create an account, you can safely ignore this email."
     )
     html_body = _auth_email_shell(
         settings,
-        heading="Verify your email address",
-        body_html=f"<p>{greeting}</p><p>Thanks for joining {html.escape(settings.app_name)}. Confirm your email to unlock your personal outreach workspace.</p>",
-        cta_label="Verify Email",
+        heading="Verify Your Email Address",
+        body_html=(
+            f"<p>{greeting}</p>"
+            f"<p>Welcome to <strong>{html.escape(settings.app_name)}</strong>! Please confirm your email address by clicking the <strong>Verify Email Address</strong> button below so you can sign in and access your private outreach workspace.</p>"
+            f"{otp_html}"
+        ),
+        cta_label="Verify Email Address",
         cta_url=verify_url,
-        note="This link expires in 24 hours. If you didn't create an account, safely ignore this message.",
+        note="This verification link expires in 30 minutes and can only be used once. If you didn't create an account, safely ignore this message.",
     )
-    return send_platform_email(settings, to_email, f"Verify your {settings.app_name} email", text_body, html_body)
+    return send_platform_email(settings, to_email, "Verify Your HR Connect AI Account", text_body, html_body)
 
 
 def send_welcome_email(settings: Settings, to_email: str, name: str) -> tuple[bool, str]:
