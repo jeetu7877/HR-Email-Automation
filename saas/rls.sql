@@ -24,7 +24,8 @@ DECLARE
         'gmail_threads',
         'hr_replies',
         'reply_classifications',
-        'email_sync_history'
+        'email_sync_history',
+        'follow_up_drafts'
     ];
 BEGIN
     FOREACH tbl IN ARRAY tables LOOP

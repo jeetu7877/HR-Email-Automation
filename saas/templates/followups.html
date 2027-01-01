@@ -1,0 +1,217 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="hc-page-head">
+  <div>
+    <h1 class="hc-page-title">Follow-up Drafts</h1>
+    <p class="hc-page-sub">Automatically creates polite Gmail reply drafts for sent emails with no reply after your configured delay. <strong>Never sends automatically.</strong></p>
+  </div>
+  <div class="hc-row">
+    <a href="/replies" class="btn">HR Replies</a>
+    <button id="fu-run-btn" class="btn btn-primary" onclick="runNow()">Check &amp; Generate Drafts Now</button>
+  </div>
+</div>
+
+<div id="fu-banner" style="display:none;"></div>
+
+{% if not gmail.connected %}
+<div class="hc-alert hc-alert-warn">
+  Connect your Gmail account on <a href="/gmail" style="text-decoration:underline;font-weight:600;">Gmail Integration</a> to enable automated follow-up drafts.
+</div>
+{% elif not gmail.has_compose_scope %}
+<div class="hc-alert hc-alert-warn hc-between">
+  <div><strong>Draft permission needed:</strong> Click <strong>Reconnect Gmail</strong> and check the <em>"Manage drafts and send email"</em> permission box so drafts can be saved directly inside your Gmail Drafts folder.</div>
+  <a href="/integrations/gmail/connect?email={{ gmail.email | urlencode }}" class="btn btn-primary btn-sm">Reconnect Gmail</a>
+</div>
+{% endif %}
+
+<div class="hc-card">
+  <div class="hc-between" style="gap:12px;flex-wrap:wrap;">
+    <div>
+      <h3 style="margin:0;font-size:15px;">Daily Automation Settings</h3>
+      <div style="font-size:12.5px;color:#64748B;">Background job checks once per day for eligible unreplied emails (skips already replied or drafted).</div>
+    </div>
+    <div class="hc-row" style="gap:10px;align-items:center;">
+      <label style="font-size:13px;display:flex;align-items:center;gap:6px;cursor:pointer;">
+        <input type="checkbox" id="fu-enabled"> Enabled
+      </label>
+      <label style="font-size:13px;display:flex;align-items:center;gap:6px;">
+        Wait
+        <input type="number" id="fu-days" min="1" max="90" value="5" class="hc-input" style="width:74px;height:36px;">
+        days
+      </label>
+      <button class="btn btn-teal btn-sm" onclick="saveSettings()">Save Settings</button>
+    </div>
+  </div>
+</div>
+
+<div class="hc-card">
+  <div class="hc-between" style="margin-bottom:14px;gap:10px;flex-wrap:wrap;">
+    <div class="hc-row" style="gap:6px;flex-wrap:wrap;">
+      <button class="btn btn-sm fu-filter btn-primary" data-f="All" onclick="setFilter('All')">All</button>
+      <button class="btn btn-sm fu-filter" data-f="draft_created" onclick="setFilter('draft_created')">Draft Created</button>
+      <button class="btn btn-sm fu-filter" data-f="cancelled_replied" onclick="setFilter('cancelled_replied')">Cancelled (Replied)</button>
+      <button class="btn btn-sm fu-filter" data-f="not_needed" onclick="setFilter('not_needed')">Not Needed</button>
+      <button class="btn btn-sm fu-filter" data-f="error" onclick="setFilter('error')">Errors</button>
+    </div>
+    <div id="fu-counts" class="hc-row" style="gap:6px;"></div>
+  </div>
+
+  <div id="fu-table-wrap"><div class="hc-empty">Loading follow-up drafts…</div></div>
+</div>
+
+<!-- Preview Draft Modal -->
+<div id="fu-modal" class="hc-modal-bg">
+  <div class="hc-modal" style="max-width:660px;">
+    <div class="hc-between" style="margin-bottom:10px;">
+      <div>
+        <h3 id="fm-company" style="margin:0;"></h3>
+        <div id="fm-meta" style="font-size:12.5px;color:#64748B;"></div>
+      </div>
+      <button class="btn btn-sm" onclick="closeModal('fu-modal')">&times;</button>
+    </div>
+    <div style="font-weight:700;font-size:14.5px;padding-bottom:8px;border-bottom:1px solid #E5E7EB;margin-bottom:10px;" id="fm-subject"></div>
+    <pre id="fm-body" style="white-space:pre-wrap;font-family:inherit;font-size:13.5px;line-height:1.65;margin:0 0 14px 0;background:#F8FAFC;border:1px solid #E5E7EB;border-radius:10px;padding:12px;"></pre>
+    <div class="hc-between">
+      <a id="fm-open-gmail" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">Open Draft in Gmail &#8599;</a>
+      <button class="btn btn-sm" onclick="closeModal('fu-modal')">Close</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let CUR_FILTER = 'All';
+let ALL_ITEMS = [];
+
+function statusBadge(st) {
+  if (st === 'draft_created') return '<span class="pill pill-green">Draft Ready</span>';
+  if (st === 'cancelled_replied') return '<span class="pill pill-purple">Cancelled — HR Replied</span>';
+  if (st === 'not_needed') return '<span class="pill pill-amber">Not Needed</span>';
+  if (st === 'error') return '<span class="pill pill-red">Error</span>';
+  return `<span class="pill">${esc(st)}</span>`;
+}
+
+function showBanner(type, msg) {
+  const b = document.getElementById('fu-banner');
+  b.className = 'hc-alert hc-alert-' + type;
+  b.innerHTML = msg;
+  b.style.display = 'block';
+}
+
+function setFilter(f) {
+  CUR_FILTER = f;
+  document.querySelectorAll('.fu-filter').forEach(btn => btn.classList.toggle('btn-primary', btn.dataset.f === f));
+  loadFollowups();
+}
+
+async function loadFollowups() {
+  const d = await apiFetch(`/api/followups?status_filter=${encodeURIComponent(CUR_FILTER)}`);
+  ALL_ITEMS = d.followups || [];
+  document.getElementById('fu-enabled').checked = !!d.settings.followup_enabled;
+  document.getElementById('fu-days').value = d.settings.followup_delay_days;
+
+  const activeCnt = ALL_ITEMS.filter(x => x.status === 'draft_created').length;
+  const cancCnt = ALL_ITEMS.filter(x => x.status === 'cancelled_replied').length;
+  document.getElementById('fu-counts').innerHTML =
+    `<span class="pill pill-green">Active: ${activeCnt}</span>` +
+    (cancCnt ? `<span class="pill pill-purple">Replied: ${cancCnt}</span>` : '');
+
+  const wrap = document.getElementById('fu-table-wrap');
+  if (!ALL_ITEMS.length) {
+    wrap.innerHTML = '<div class="hc-empty">No follow-up drafts yet. Sent emails with no reply after your delay window will appear here automatically (or click <strong>Check &amp; Generate Drafts Now</strong>).</div>';
+    return;
+  }
+
+  wrap.innerHTML = `<div class="hc-table-wrap"><table class="hc-table"><thead><tr>
+    <th>Company</th><th>HR Email</th><th>Original Sent</th><th>Days Without Reply</th><th>Draft Status</th><th>Actions</th>
+  </tr></thead><tbody>
+    ${ALL_ITEMS.map(f => {
+      const sentDate = f.original_sent_at ? new Date(f.original_sent_at).toLocaleDateString() : '—';
+      const canAct = f.status === 'draft_created' || f.status === 'error';
+      return `<tr>
+        <td><strong>${esc(f.company_name)}</strong>${f.job_role ? `<div style="font-size:11.5px;color:#64748B;">${esc(f.job_role)}</div>` : ''}</td>
+        <td style="font-size:12.5px;">${esc(f.hr_email)}</td>
+        <td style="font-size:12.5px;color:#475569;">${esc(sentDate)}</td>
+        <td><strong>${f.days_without_reply}</strong> days</td>
+        <td>${statusBadge(f.status)}${f.error_message ? `<div style="font-size:11px;color:#B91C1C;max-width:200px;margin-top:3px;">${esc(f.error_message)}</div>` : ''}</td>
+        <td>
+          <div class="hc-row" style="gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-sm" onclick="previewDraft('${esc(f.id)}')">Preview</button>
+            ${f.status === 'draft_created' ? `<a href="${esc(f.gmail_open_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary">Open Draft in Gmail</a>` : ''}
+            ${canAct ? `<button class="btn btn-sm btn-teal" onclick="regenDraft('${esc(f.id)}')">Regenerate</button>` : ''}
+            ${canAct ? `<button class="btn btn-sm btn-danger" onclick="dismissDraft('${esc(f.id)}')">Not Needed</button>` : ''}
+          </div>
+        </td>
+      </tr>`;
+    }).join('')}
+  </tbody></table></div>`;
+}
+
+function previewDraft(id) {
+  const f = ALL_ITEMS.find(x => x.id === id);
+  if (!f) return;
+  document.getElementById('fm-company').textContent = f.company_name;
+  document.getElementById('fm-meta').textContent = `To: ${f.hr_email} • Cycle #${f.cycle_number} • Source: ${f.generation_source}`;
+  document.getElementById('fm-subject').textContent = f.subject;
+  document.getElementById('fm-body').textContent = f.body;
+  const link = document.getElementById('fm-open-gmail');
+  link.href = f.gmail_open_url;
+  link.style.display = f.status === 'draft_created' ? 'inline-flex' : 'none';
+  openModal('fu-modal');
+}
+
+async function saveSettings() {
+  try {
+    const r = await apiFetch('/api/followups/settings', {
+      method: 'PATCH',
+      json: {
+        followup_enabled: document.getElementById('fu-enabled').checked,
+        followup_delay_days: parseInt(document.getElementById('fu-days').value || '5', 10),
+      }
+    });
+    toast(`Saved! Checking unreplied emails older than ${r.followup_delay_days} day(s).`, 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function runNow() {
+  const btn = document.getElementById('fu-run-btn');
+  btn.disabled = true; btn.textContent = 'Checking…';
+  try {
+    const r = await apiFetch('/api/followups/run', { method: 'POST' });
+    showBanner(
+      r.errors > 0 ? 'warn' : 'success',
+      `<strong>Follow-up check complete:</strong> Created <strong>${r.created}</strong> draft(s) &bull; Checked ${r.checked} &bull; Skipped (recent): ${r.skipped_recent} &bull; Skipped (replied): ${r.skipped_replied} &bull; Duplicates prevented: ${r.skipped_dup}` +
+      (r.cancelled ? ` &bull; Auto-cancelled (late reply): ${r.cancelled}` : '') +
+      (r.errors ? ` &bull; Errors: ${r.errors}` : '')
+    );
+    toast(`Created ${r.created} Gmail follow-up draft(s)!`, 'success');
+    await loadFollowups();
+  } catch (e) {
+    showBanner('error', `<strong>Failed:</strong> ${esc(e.message)}`);
+    toast(e.message, 'error');
+  } finally {
+    btn.disabled = false; btn.textContent = 'Check & Generate Drafts Now';
+  }
+}
+
+async function regenDraft(id) {
+  try {
+    const r = await apiFetch(`/api/followups/${id}/regenerate`, { method: 'POST' });
+    toast(`Draft regenerated in Gmail (${r.generation_source})!`, 'success');
+    await loadFollowups();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function dismissDraft(id) {
+  if (!confirm('Mark this follow-up as Not Needed and remove the unsent Gmail draft?')) return;
+  try {
+    await apiFetch(`/api/followups/${id}/dismiss`, { method: 'POST' });
+    toast('Marked as Not Needed.', 'success');
+    await loadFollowups();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+loadFollowups();
+</script>
+{% endblock %}

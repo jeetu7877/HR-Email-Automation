@@ -593,13 +593,19 @@ def gmail_connect_callback(request: Request, code: str = "", state: str = "", er
             )
 
     log_audit(request, "gmail.connected", user_id=user.id, resource="gmail_connections", details=f"{gmail_email} scopes={granted_scopes}")
+    missing_tips = []
     if "https://www.googleapis.com/auth/gmail.readonly" not in granted_scopes:
+        missing_tips.append("Read your email (for HR Reply Tracking)")
+    if "https://www.googleapis.com/auth/gmail.compose" not in granted_scopes:
+        missing_tips.append("Manage drafts (for Follow-up Drafts)")
+    if missing_tips:
+        tip = " + ".join(missing_tips)
         resp = RedirectResponse(
-            url="/gmail?msg=Gmail+connected+for+sending!+(Tip:+To+enable+HR+Reply+Tracking,+click+Reconnect+Gmail+and+also+check+'Read+your+email'.)",
+            url=f"/gmail?msg=Gmail+connected+for+sending!+(Tip:+To+unlock+{tip.replace(' ', '+')},+click+Reconnect+Gmail+and+check+those+boxes.)",
             status_code=303,
         )
     else:
-        resp = RedirectResponse(url="/gmail?msg=Gmail+connected+for+sending+and+HR+Reply+Tracking!", status_code=303)
+        resp = RedirectResponse(url="/gmail?msg=Gmail+connected+for+sending,+HR+Reply+Tracking,+and+Follow-up+Drafts!", status_code=303)
     resp.delete_cookie("hc_gmail_nonce", path="/")
     return resp
 

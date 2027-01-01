@@ -19,6 +19,11 @@ from sqlalchemy.exc import IntegrityError
 from saas.config import Settings
 from saas.crypto import SecretBox, hash_password, verify_password
 from saas.db import system_session, tenant_session
+from saas.followup_service import (
+    generate_followups_for_user,
+    mark_followup_not_needed,
+    regenerate_followup_draft,
+)
 from saas.email_utils import (
     body_to_safe_html,
     build_personalized_email_body,
@@ -35,6 +40,7 @@ from saas.models import (
     EmailSendHistory,
     EmailSyncHistory,
     EmailTemplate,
+    FollowUpDraft,
     GmailConnection,
     GmailThread,
     HRContact,
@@ -1523,3 +1529,130 @@ def revoke_session(request: Request, session_id: str):
 @router.get("/health")
 def api_health(request: Request):
     return {"status": "ok", "app": request.app.state.settings.app_name, "db_dialect": request.app.state.engine.dialect.name}
+
+
+# -------------------- AUTOMATED FOLLOW-UP DRAFTS (NEVER AUTO-SENDS) --------------------
+class FollowUpSettingsIn(BaseModel):
+    followup_enabled: bool = True
+    followup_delay_days: int = 5
+
+
+@router.get("/followups")
+def list_followups(request: Request, status_filter: str = "All"):
+    user, _ = require_user(request)
+    settings: Settings = request.app.state.settings
+    now = datetime.datetime.now(datetime.timezone.utc)
+    with tenant_session(request.app.state.session_factory, user.id) as db:
+        uset = db.execute(select(UserSetting).where(UserSetting.user_id == user.id)).scalar_one_or_none()
+        conn = db.execute(
+            select(GmailConnection).where(GmailConnection.user_id == user.id, GmailConnection.is_active.is_(True))
+        ).scalar_one_or_none()
+        stmt = select(FollowUpDraft).where(FollowUpDraft.user_id == user.id).order_by(FollowUpDraft.created_at.desc())
+        if status_filter and status_filter != "All":
+            stmt = stmt.where(FollowUpDraft.status == status_filter)
+        rows = db.execute(stmt).scalars().all()
+        items = []
+        for f in rows:
+            sent_at = f.original_sent_at
+            if sent_at and sent_at.tzinfo is None:
+                sent_at = sent_at.replace(tzinfo=datetime.timezone.utc)
+            days_no_reply = max(0, (now - sent_at).days) if sent_at else 0
+            open_url = (
+                f"https://mail.google.com/mail/u/0/#drafts/{f.gmail_draft_message_id}"
+                if f.gmail_draft_message_id
+                else (f"https://mail.google.com/mail/u/0/#all/{f.gmail_thread_id}" if f.gmail_thread_id else "https://mail.google.com/mail/u/0/#drafts")
+            )
+            items.append({
+                "id": f.id,
+                "sent_history_id": f.sent_history_id,
+                "company_name": f.company_name,
+                "hr_name": f.hr_name,
+                "hr_email": f.hr_email,
+                "job_role": f.job_role,
+                "cycle_number": f.cycle_number,
+                "original_sent_at": sent_at.isoformat() if sent_at else None,
+                "original_subject": f.original_subject,
+                "days_without_reply": days_no_reply,
+                "subject": f.subject,
+                "body": f.body,
+                "gmail_draft_id": f.gmail_draft_id,
+                "gmail_thread_id": f.gmail_thread_id,
+                "gmail_open_url": open_url,
+                "generation_source": f.generation_source,
+                "status": f.status,
+                "error_message": f.error_message,
+                "created_at": f.created_at.isoformat() if f.created_at else None,
+            })
+        return {
+            "followups": items,
+            "settings": {
+                "followup_enabled": bool(uset.followup_enabled) if uset else True,
+                "followup_delay_days": int(uset.followup_delay_days) if uset else settings.followup_default_delay_days,
+            },
+            "has_compose_scope": bool(conn and "https://www.googleapis.com/auth/gmail.compose" in (conn.scopes or "")),
+            "gmail_connected": bool(conn),
+        }
+
+
+@router.patch("/followups/settings")
+def update_followup_settings(request: Request, payload: FollowUpSettingsIn):
+    user, _ = require_user(request)
+    verify_csrf(request)
+    with tenant_session(request.app.state.session_factory, user.id) as db:
+        uset = db.execute(select(UserSetting).where(UserSetting.user_id == user.id)).scalar_one_or_none()
+        if not uset:
+            uset = UserSetting(user_id=user.id)
+            db.add(uset)
+        uset.followup_enabled = payload.followup_enabled
+        uset.followup_delay_days = max(1, min(90, int(payload.followup_delay_days)))
+        return {"ok": True, "followup_enabled": uset.followup_enabled, "followup_delay_days": uset.followup_delay_days}
+
+
+@router.post("/followups/run")
+def run_followup_check(request: Request):
+    user, _ = require_user(request)
+    verify_csrf(request)
+    enforce_rate_limit(request, "followup_run", 6, 60, user_key=user.id)
+    res = generate_followups_for_user(
+        request.app.state.settings,
+        request.app.state.secret_box,
+        request.app.state.session_factory,
+        user.id,
+    )
+    if not res.get("ok"):
+        return JSONResponse(status_code=400, content=res)
+    log_audit(request, "followups.generated", user_id=user.id, resource="follow_up_drafts", details=f"created={res['created']},cancelled={res['cancelled']},errors={res['errors']}")
+    return res
+
+
+@router.post("/followups/{followup_id}/regenerate")
+def regenerate_followup_endpoint(request: Request, followup_id: str):
+    user, _ = require_user(request)
+    verify_csrf(request)
+    enforce_rate_limit(request, "followup_regen", 12, 60, user_key=user.id)
+    res = regenerate_followup_draft(
+        request.app.state.settings,
+        request.app.state.secret_box,
+        request.app.state.session_factory,
+        user.id,
+        followup_id,
+    )
+    if not res.get("ok"):
+        raise HTTPException(status_code=int(res.get("status_code", 400)), detail=res.get("error", "Failed to regenerate draft."))
+    return res
+
+
+@router.post("/followups/{followup_id}/dismiss")
+def dismiss_followup_endpoint(request: Request, followup_id: str):
+    user, _ = require_user(request)
+    verify_csrf(request)
+    res = mark_followup_not_needed(
+        request.app.state.settings,
+        request.app.state.secret_box,
+        request.app.state.session_factory,
+        user.id,
+        followup_id,
+    )
+    if not res.get("ok"):
+        raise HTTPException(status_code=int(res.get("status_code", 404)), detail=res.get("error", "Follow-up draft not found."))
+    return res

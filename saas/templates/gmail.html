@@ -32,6 +32,7 @@
       </div>
       <div class="hc-row">
         <span class="pill {% if gmail.has_send_scope %}pill-green{% else %}pill-red{% endif %}">{{ '✓' if gmail.has_send_scope else '✗' }} Send Email</span>
+        <span class="pill {% if gmail.has_compose_scope %}pill-green{% else %}pill-amber{% endif %}">{{ '✓' if gmail.has_compose_scope else '!' }} Follow-up Drafts</span>
         <span class="pill {% if gmail.has_readonly_scope %}pill-green{% else %}pill-amber{% endif %}">{{ '✓' if gmail.has_readonly_scope else '!' }} Read Replies</span>
       </div>
     </div>
@@ -39,7 +40,8 @@
       Tokens are Fernet-encrypted at rest and never shared between users. Auto-sync checks every <strong>{{ sync_interval_minutes }} min</strong> in the background.
     </p>
     <div class="hc-row">
-      <a href="/integrations/gmail/connect?email={{ gmail.email | urlencode }}" class="btn {% if not gmail.has_send_scope or not gmail.has_readonly_scope %}btn-primary{% endif %}">Reconnect Gmail</a>
+      <a href="/integrations/gmail/connect?email={{ gmail.email | urlencode }}" class="btn {% if not gmail.has_send_scope or not gmail.has_readonly_scope or not gmail.has_compose_scope %}btn-primary{% endif %}">Reconnect Gmail</a>
+      <a href="/follow-ups" class="btn">Follow-up Drafts</a>
       <button id="g-sync-btn" class="btn btn-teal" onclick="syncRepliesNow()" {% if not gmail.has_readonly_scope %}disabled{% endif %}>Sync Replies Now</button>
       <button class="btn" onclick="toggleSync({{ 'false' if gmail.sync_enabled else 'true' }})">{{ 'Pause Auto-Sync' if gmail.sync_enabled else 'Enable Auto-Sync' }}</button>
       <button class="btn btn-danger" onclick="disconnectGmail()">Disconnect &amp; Revoke</button>

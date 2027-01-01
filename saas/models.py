@@ -120,6 +120,8 @@ class UserSetting(Base):
     test_verified_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     notify_on_batch_complete: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     notify_on_failure: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    followup_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    followup_delay_days: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
     default_resume_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     updated_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 
@@ -409,3 +411,40 @@ class EmailSyncHistory(Base):
     error_message: Mapped[str] = mapped_column(Text, nullable=False, default="")
     started_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     finished_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class FollowUpDraft(Base):
+    """Automated Gmail Draft follow-up tracking per (user_id, sent_history_id, cycle_number).
+
+    NEVER sends automatically — drafts are created strictly inside the user's Gmail Drafts folder.
+    """
+
+    __tablename__ = "follow_up_drafts"
+    __table_args__ = (
+        UniqueConstraint("user_id", "sent_history_id", "cycle_number", name="uq_followup_user_sent_cycle"),
+        Index("ix_followup_user_status", "user_id", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    sent_history_id: Mapped[str] = mapped_column(ForeignKey("email_send_history.id", ondelete="CASCADE"), nullable=False, index=True)
+    contact_id: Mapped[str | None] = mapped_column(ForeignKey("hr_contacts.id", ondelete="SET NULL"), nullable=True, index=True)
+    company_name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    hr_name: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    hr_email: Mapped[str] = mapped_column(String(320), nullable=False, index=True)
+    job_role: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    cycle_number: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    original_sent_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    original_subject: Mapped[str] = mapped_column(String(350), nullable=False, default="")
+    gmail_thread_id: Mapped[str] = mapped_column(String(160), nullable=False, default="", index=True)
+    original_rfc_message_id: Mapped[str] = mapped_column(String(320), nullable=False, default="")
+    subject: Mapped[str] = mapped_column(String(350), nullable=False, default="")
+    body: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    body_html: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    gmail_draft_id: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    gmail_draft_message_id: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    generation_source: Mapped[str] = mapped_column(String(40), nullable=False, default="gemini_ai")  # gemini_ai | rule_based
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default="draft_created")  # draft_created | cancelled_replied | not_needed | error
+    error_message: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)

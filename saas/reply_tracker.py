@@ -377,6 +377,9 @@ def sync_user_replies(
                             contact.status = "HR Replied"
                         if thread_id and thread_id in thread_map:
                             thread_map[thread_id].last_message_at = received_at
+                        # Auto-cancel any pending/active follow-up drafts for this email/thread/contact!
+                        from saas.followup_service import cancel_pending_followups_for_reply
+                        cancel_pending_followups_for_reply(db, user_id, matched.id, matched.contact_id, thread_id)
                         existing_msg_ids.add(mid)
                         found += 1
                 except IntegrityError:

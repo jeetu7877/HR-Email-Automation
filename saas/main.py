@@ -16,6 +16,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from saas.config import load_settings
 from saas.crypto import SecretBox, SignedTokenCodec
 from saas.db import build_engine, init_database, make_session_factory
+from saas.followup_service import generate_followups_for_all_users
 from saas.reply_tracker import sync_all_connected_users
 from saas.routes import api as api_routes
 from saas.routes import auth as auth_routes
@@ -41,7 +42,7 @@ def create_app(database_url_override: str | None = None) -> FastAPI:
     settings = load_settings()
     if database_url_override:
         from dataclasses import replace
-        settings = replace(settings, database_url=database_url_override, enable_background_sync=False)
+        settings = replace(settings, database_url=database_url_override, enable_background_sync=False, enable_daily_followup_job=False)
 
     engine = build_engine(settings.database_url)
     init_database(engine)
@@ -61,13 +62,26 @@ def create_app(database_url_override: str | None = None) -> FastAPI:
             if stop_event.wait(settings.sync_interval_seconds):
                 break
 
+    def _followup_loop() -> None:
+        # Gentle startup delay; then checks daily (default 86400s) for 5+ day unreplied emails
+        if stop_event.wait(60):
+            return
+        while not stop_event.is_set():
+            try:
+                generate_followups_for_all_users(settings, secret_box, session_factory)
+            except Exception as exc:
+                logger.warning("Daily follow-up draft cycle error: %s", exc)
+            if stop_event.wait(settings.followup_job_interval_seconds):
+                break
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        worker = None
         if settings.enable_background_sync:
-            worker = threading.Thread(target=_poll_loop, name="gmail-reply-sync", daemon=True)
-            worker.start()
+            threading.Thread(target=_poll_loop, name="gmail-reply-sync", daemon=True).start()
             logger.info("Background Gmail reply sync enabled (interval=%ds).", settings.sync_interval_seconds)
+        if settings.enable_daily_followup_job:
+            threading.Thread(target=_followup_loop, name="gmail-followup-daily", daemon=True).start()
+            logger.info("Daily Gmail follow-up draft job enabled (interval=%ds).", settings.followup_job_interval_seconds)
         yield
         stop_event.set()
 

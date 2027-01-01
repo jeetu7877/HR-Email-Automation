@@ -18,6 +18,13 @@
 </div>
 {% endif %}
 
+{% if followup_draft_count > 0 %}
+<div class="hc-alert hc-alert-info hc-between">
+  <div><strong>&#9997; {{ followup_draft_count }} Follow-up Gmail Draft{{ '' if followup_draft_count == 1 else 's' }} Ready!</strong> Review and send manually from your Gmail Drafts folder (never auto-sent).</div>
+  <a href="/follow-ups" class="btn btn-teal btn-sm">Open Follow-up Drafts &rarr;</a>
+</div>
+{% endif %}
+
 <div class="hc-grid-4">
   <div class="hc-kpi">
     <div class="hc-kpi-icon" style="background:#EEF2FF;color:#5638F5;">&#128101;</div>
@@ -50,6 +57,7 @@
       <div style="font-size:14.5px;font-weight:700;margin:8px 0;">{{ gmail.email }}</div>
       <div class="hc-row" style="margin-top:12px;">
         <a href="/gmail" class="btn btn-primary btn-sm">Manage Gmail</a>
+        <a href="/follow-ups" class="btn btn-sm">Follow-up Drafts</a>
         <a href="/send-center" class="btn btn-sm">Open Send Center</a>
       </div>
     {% else %}

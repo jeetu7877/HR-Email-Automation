@@ -16,6 +16,7 @@ from saas.models import (
     EmailSendHistory,
     EmailSyncHistory,
     EmailTemplate,
+    FollowUpDraft,
     GmailConnection,
     HRContact,
     HRReply,
@@ -53,6 +54,12 @@ def _base_context(request: Request, active_nav: str, page_title: str, user, sess
                 HRContact.status.notin_(["Sent", "HR Replied"]),
             )
         ).scalar() or 0
+        followup_draft_count = db.execute(
+            select(func.count(FollowUpDraft.id)).where(
+                FollowUpDraft.user_id == user.id,
+                FollowUpDraft.status == "draft_created",
+            )
+        ).scalar() or 0
         effective_code = (
             "owner"
             if (settings.owner_email and user.email.lower() == settings.owner_email)
@@ -71,6 +78,7 @@ def _base_context(request: Request, active_nav: str, page_title: str, user, sess
                 "email": gmail.gmail_email if gmail else "",
                 "connected_at": gmail.connected_at if gmail else None,
                 "has_send_scope": bool(gmail and "https://www.googleapis.com/auth/gmail.send" in (gmail.scopes or "")),
+                "has_compose_scope": bool(gmail and "https://www.googleapis.com/auth/gmail.compose" in (gmail.scopes or "")),
                 "has_readonly_scope": bool(gmail and "https://www.googleapis.com/auth/gmail.readonly" in (gmail.scopes or "")),
                 "sync_enabled": bool(gmail and gmail.sync_enabled),
                 "last_synced_at": gmail.last_synced_at if gmail else None,
@@ -82,6 +90,7 @@ def _base_context(request: Request, active_nav: str, page_title: str, user, sess
             "alert_count": failed_count,
             "unread_replies": unread_replies,
             "pending_approvals": pending_approvals,
+            "followup_draft_count": followup_draft_count,
             "google_oauth_enabled": settings.google_oauth_configured,
             "ai_enabled": bool(settings.gemini_api_key),
             "current_session_id": sess.id,
@@ -208,6 +217,11 @@ def generator_page(request: Request):
 @router.get("/replies", response_class=HTMLResponse)
 def replies_page(request: Request):
     return _render_app_page(request, "replies.html", "replies", "HR Replies")
+
+
+@router.get("/follow-ups", response_class=HTMLResponse)
+def followups_page(request: Request):
+    return _render_app_page(request, "followups.html", "followups", "Follow-up Drafts")
 
 
 @router.get("/gmail", response_class=HTMLResponse)

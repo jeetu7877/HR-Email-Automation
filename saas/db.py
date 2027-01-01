@@ -36,6 +36,7 @@ RLS_TABLES = (
     "hr_replies",
     "reply_classifications",
     "email_sync_history",
+    "follow_up_drafts",
 )
 
 # Permanent database-level duplicate-send unique partial index (PostgreSQL & SQLite!)
@@ -94,6 +95,8 @@ def init_database(engine: Engine) -> None:
             ("email_drafts", "personalization_status", "VARCHAR(30) NOT NULL DEFAULT 'Draft'", "VARCHAR(30) NOT NULL DEFAULT 'Draft'"),
             ("email_drafts", "generation_source", "VARCHAR(40) NOT NULL DEFAULT 'manual'", "VARCHAR(40) NOT NULL DEFAULT 'manual'"),
             ("email_drafts", "personalization_notes", "TEXT NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''"),
+            ("user_settings", "followup_enabled", "BOOLEAN NOT NULL DEFAULT TRUE", "INTEGER NOT NULL DEFAULT 1"),
+            ("user_settings", "followup_delay_days", "INTEGER NOT NULL DEFAULT 5", "INTEGER NOT NULL DEFAULT 5"),
         ]
         for tbl, col, pg_t, sq_t in migrations:
             _add_column_if_missing(conn, dialect, tbl, col, pg_t, sq_t)

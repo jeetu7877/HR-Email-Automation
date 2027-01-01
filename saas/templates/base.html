@@ -61,6 +61,7 @@
     <a href="/send-center" class="hc-drawer-link {% if active_nav=='send_center' %}active{% endif %}">Send Center</a>
     <a href="/sent-emails" class="hc-drawer-link {% if active_nav=='sent_emails' %}active{% endif %}">Sent Emails</a>
     <a href="/replies" class="hc-drawer-link {% if active_nav=='replies' %}active{% endif %}">HR Replies{% if unread_replies %} <span class="pill pill-red" style="padding:1px 7px;font-size:11px;margin-left:auto;">{{ unread_replies }}</span>{% endif %}</a>
+    <a href="/follow-ups" class="hc-drawer-link {% if active_nav=='followups' %}active{% endif %}">Follow-up Drafts{% if followup_draft_count %} <span class="pill pill-purple" style="padding:1px 7px;font-size:11px;margin-left:auto;">{{ followup_draft_count }}</span>{% endif %}</a>
     <a href="/analytics" class="hc-drawer-link {% if active_nav=='analytics' %}active{% endif %}">Analytics</a>
     <a href="/gmail" class="hc-drawer-link {% if active_nav=='gmail' %}active{% endif %}">Gmail Integration</a>
     <a href="/profile" class="hc-drawer-link {% if active_nav=='profile' %}active{% endif %}">Profile Settings</a>
@@ -91,6 +92,7 @@
           <a href="/dashboard">Dashboard</a>
           <a href="/contacts">HR Contacts</a>
           <a href="/composer">Email Composer</a>
+          <a href="/follow-ups">Follow-up Drafts</a>
           <a href="/sent-emails">Sent Emails</a>
         </div>
         <div>
