@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -21,6 +22,7 @@ from saas.reply_tracker import sync_all_connected_users
 from saas.routes import api as api_routes
 from saas.routes import auth as auth_routes
 from saas.routes import pages as page_routes
+from saas.routes import spa_api as spa_api_routes
 
 SAAS_DIR = Path(__file__).resolve().parent
 logger = logging.getLogger(__name__)
@@ -95,11 +97,21 @@ def create_app(database_url_override: str | None = None) -> FastAPI:
     app.state.templates = Jinja2Templates(directory=str(SAAS_DIR / "templates"))
 
     app.add_middleware(SecurityHeadersMiddleware)
+    origins = [o.strip() for o in settings.cors_origins.split(",") if o.strip()]
+    if origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=origins,
+            allow_credentials=True,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
     app.mount("/static", StaticFiles(directory=str(SAAS_DIR / "static")), name="static")
 
     app.include_router(auth_routes.router)
     app.include_router(page_routes.router)
     app.include_router(api_routes.router)
+    app.include_router(spa_api_routes.router)
 
     @app.get("/_stcore/health")
     def compat_health():

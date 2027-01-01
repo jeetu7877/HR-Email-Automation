@@ -100,6 +100,8 @@ class Settings:
     max_resume_mb: int
     max_import_mb: int
     owner_email: str
+    # Optional React SPA origin (CORS + OAuth post-login redirect)
+    cors_origins: str
 
     @property
     def is_postgres(self) -> bool:
@@ -182,4 +184,5 @@ def load_settings() -> Settings:
         max_resume_mb=_int_env("MAX_RESUME_MB", 20, 1, 50),
         max_import_mb=_int_env("MAX_IMPORT_MB", 15, 1, 50),
         owner_email=os.getenv("OWNER_EMAIL", "").strip().lower(),
+        cors_origins=os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").strip(),
     )
