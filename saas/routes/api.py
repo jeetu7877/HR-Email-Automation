@@ -626,7 +626,10 @@ def list_personalized_drafts(request: Request):
             d = drafts.get(c.id)
             rf = resumes.get(c.resume_id) if c.resume_id else None
             already_sent = c.normalized_email in sent_set
-            p_status = "Sent" if already_sent else ("Approved" if (d and d.approved) else (d.personalization_status if d else "Not Generated"))
+            has_draft = bool(d and d.subject.strip() and d.body.strip())
+            is_approved = bool(d.approved if d else c.approved) and not already_sent
+            p_status = "Sent" if already_sent else ("Approved" if is_approved else (d.personalization_status if d else "Not Generated"))
+            snippet = " ".join((d.body if d else "").split())[:130]
             rows.append({
                 "contact_id": c.id,
                 "company_name": c.company_name,
@@ -635,11 +638,17 @@ def list_personalized_drafts(request: Request):
                 "job_role": c.job_role,
                 "company_website": c.company_website,
                 "subject": d.subject if d else "",
+                "body_preview": snippet,
+                "has_draft": has_draft,
                 "personalization_status": p_status,
                 "generation_source": d.generation_source if d else "",
-                "approved": bool(d.approved if d else c.approved),
+                "approved": is_approved,
+                "approved_at": d.approved_at.isoformat() if (d and d.approved_at) else None,
                 "already_sent": already_sent,
+                "resume_id": rf.id if rf else None,
                 "resume_filename": rf.filename if rf else None,
+                "resume_size": rf.file_size if rf else 0,
+                "ready_to_approve": bool(not already_sent and has_draft and rf),
             })
         return {"drafts": rows}
 
@@ -726,6 +735,92 @@ def ai_generate_batch(request: Request, payload: BatchGenerateIn):
             generated += 1
     log_audit(request, "drafts.generated_batch", user_id=user.id, resource="email_drafts", details=f"generated={generated}")
     return {"ok": True, "generated": generated}
+
+
+class BatchApproveIn(BaseModel):
+    contact_ids: List[str] = []
+    approve: bool = True
+
+
+@router.post("/drafts/approve-batch")
+def approve_drafts_batch(request: Request, payload: BatchApproveIn):
+    """Approve or unapprove contacts WITHOUT modifying or overwriting their personalized subject/body."""
+    user, _ = require_user(request)
+    verify_csrf(request)
+
+    approved_count = 0
+    unapproved_count = 0
+    missing_pdf = 0
+    missing_draft = 0
+    skipped_sent = 0
+    now = datetime.datetime.now(datetime.timezone.utc)
+
+    with tenant_session(request.app.state.session_factory, user.id) as db:
+        sent_set = set(
+            db.execute(
+                select(EmailSendHistory.normalized_email).where(
+                    EmailSendHistory.user_id == user.id,
+                    EmailSendHistory.send_mode == "live",
+                    EmailSendHistory.status == "Sent",
+                )
+            ).scalars().all()
+        )
+        if payload.contact_ids:
+            contacts = db.execute(
+                select(HRContact).where(HRContact.user_id == user.id, HRContact.id.in_(payload.contact_ids))
+            ).scalars().all()
+        else:
+            contacts = db.execute(select(HRContact).where(HRContact.user_id == user.id)).scalars().all()
+
+        drafts = {
+            d.contact_id: d
+            for d in db.execute(select(EmailDraft).where(EmailDraft.user_id == user.id)).scalars().all()
+        }
+
+        for c in contacts:
+            if c.normalized_email in sent_set or c.status == "Sent":
+                skipped_sent += 1
+                continue
+            d = drafts.get(c.id)
+            if payload.approve:
+                has_draft = bool(d and (d.subject or "").strip() and (d.body or "").strip())
+                if not has_draft:
+                    missing_draft += 1
+                    continue
+                if not c.resume_id:
+                    missing_pdf += 1
+                    continue
+                # STRICTLY preserve d.subject, d.body, d.body_html! Only toggle approval.
+                d.approved = True
+                d.approved_at = now
+                d.resume_id = c.resume_id
+                c.approved = True
+                c.status = "Approved"
+                approved_count += 1
+            else:
+                if d:
+                    d.approved = False
+                    d.approved_at = None
+                c.approved = False
+                if c.status == "Approved":
+                    c.status = "Draft"
+                unapproved_count += 1
+
+    log_audit(
+        request,
+        "drafts.approved_batch" if payload.approve else "drafts.unapproved_batch",
+        user_id=user.id,
+        resource="email_drafts",
+        details=f"approved={approved_count},unapproved={unapproved_count},missing_pdf={missing_pdf},missing_draft={missing_draft}",
+    )
+    return {
+        "ok": True,
+        "approved": approved_count,
+        "unapproved": unapproved_count,
+        "missing_pdf": missing_pdf,
+        "missing_draft": missing_draft,
+        "skipped_sent": skipped_sent,
+    }
 
 
 @router.get("/drafts/{contact_id}")

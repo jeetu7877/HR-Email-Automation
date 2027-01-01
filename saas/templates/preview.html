@@ -2,63 +2,290 @@
 {% block content %}
 <div class="hc-page-head">
   <div>
-    <h1 class="hc-page-title">Email Preview &amp; Approval</h1>
-    <p class="hc-page-sub">Inspect the exact message and PDF attachment. Emails never send automatically upon preview.</p>
+    <h1 class="hc-page-title">Email Approvals</h1>
+    <p class="hc-page-sub">Review and approve each HR contact's <strong>own unique email</strong>. Bulk approving here <strong>never</strong> overwrites or makes emails the same.</p>
   </div>
-  <select id="pv-contact" class="hc-select" style="max-width:320px;" onchange="loadPreview()"></select>
+  <div class="hc-row">
+    <a href="/generator" class="btn">AI Generator</a>
+    <a href="/send-center" class="btn btn-teal">Go to Send Center &rarr;</a>
+  </div>
 </div>
 
-<div id="pv-card" class="hc-card"><div class="hc-empty">Loading preview…</div></div>
+<div class="hc-row" id="ap-counts" style="gap:8px;"></div>
+
+<div class="hc-card">
+  <div class="hc-between" style="margin-bottom:14px;gap:10px;flex-wrap:wrap;">
+    <div class="hc-row" style="gap:6px;flex-wrap:wrap;">
+      <button class="btn btn-sm ap-filter btn-primary" data-f="all" onclick="setFilter('all')">All Unsent</button>
+      <button class="btn btn-sm ap-filter" data-f="needs_approval" onclick="setFilter('needs_approval')">Needs Approval</button>
+      <button class="btn btn-sm ap-filter" data-f="approved" onclick="setFilter('approved')">Approved</button>
+      <button class="btn btn-sm ap-filter" data-f="missing_draft" onclick="setFilter('missing_draft')">Missing Draft</button>
+      <button class="btn btn-sm ap-filter" data-f="missing_pdf" onclick="setFilter('missing_pdf')">Missing PDF</button>
+    </div>
+    <input id="ap-search" class="hc-input" style="max-width:260px;" placeholder="Search company, email, subject…" oninput="renderTable()">
+  </div>
+
+  <div class="hc-between" style="background:#F8FAFC;border:1px solid #E5E7EB;border-radius:10px;padding:10px 14px;margin-bottom:14px;gap:10px;flex-wrap:wrap;">
+    <div style="font-size:12.5px;color:#475569;">
+      <strong id="ap-sel-count">0</strong> selected &bull; Each contact keeps its own unique subject &amp; body.
+    </div>
+    <div class="hc-row" style="gap:8px;flex-wrap:wrap;">
+      <button class="btn btn-sm" onclick="bulkApprove(false, true)">Unapprove Selected</button>
+      <button class="btn btn-sm btn-teal" onclick="bulkApprove(true, true)">Approve Selected</button>
+      <button class="btn btn-sm btn-primary" onclick="bulkApprove(true, false)">Approve All Ready (Keep Unique)</button>
+    </div>
+  </div>
+
+  <div id="ap-table-wrap"><div class="hc-empty">Loading approvals…</div></div>
+</div>
+
+<!-- Review & Edit Single Contact Modal -->
+<div id="ap-modal" class="hc-modal-bg">
+  <div class="hc-modal" style="max-width:720px;">
+    <div class="hc-between" style="margin-bottom:12px;">
+      <div>
+        <h3 id="am-company" style="margin:0;"></h3>
+        <div id="am-meta" style="font-size:12.5px;color:#64748B;"></div>
+      </div>
+      <div class="hc-row">
+        <span id="am-status-pill" class="pill pill-amber">Pending</span>
+        <button class="btn btn-sm" onclick="closeModal('ap-modal')">&times;</button>
+      </div>
+    </div>
+
+    <div class="hc-row" style="gap:6px;margin-bottom:12px;">
+      <button id="am-tab-preview" class="btn btn-sm btn-primary" onclick="switchTab('preview')">Rendered Preview</button>
+      <button id="am-tab-edit" class="btn btn-sm" onclick="switchTab('edit')">Edit This Contact Only</button>
+    </div>
+
+    <div id="am-pane-preview">
+      <div style="font-size:15px;font-weight:700;padding-bottom:8px;border-bottom:1px solid #E5E7EB;margin-bottom:10px;" id="am-prev-subj"></div>
+      <div id="am-prev-body" style="font-size:13.5px;line-height:1.7;max-height:300px;overflow-y:auto;padding:4px 2px;"></div>
+    </div>
+
+    <div id="am-pane-edit" style="display:none;" class="hc-stack">
+      <div class="hc-field"><label class="hc-label">Subject (Only This Contact)</label><input id="am-subject" class="hc-input"></div>
+      <div class="hc-field"><label class="hc-label">Body (Only This Contact)</label><textarea id="am-body" class="hc-textarea" style="min-height:240px;"></textarea></div>
+    </div>
+
+    <div id="am-resume-box" style="background:#F8FAFC;border:1px solid #E5E7EB;border-radius:10px;padding:10px 14px;margin:14px 0;"></div>
+
+    <div class="hc-between" style="flex-wrap:wrap;gap:8px;">
+      <button class="btn btn-sm" onclick="regenOne()">Regenerate Unique</button>
+      <div class="hc-row" style="gap:8px;">
+        <button id="am-unapprove-btn" class="btn btn-sm btn-danger" style="display:none;" onclick="setOneApproval(false)">Unapprove</button>
+        <button class="btn btn-sm" onclick="saveOne(false)">Save Only</button>
+        <button id="am-approve-btn" class="btn btn-sm btn-primary" onclick="saveOne(true)">Approve This Email</button>
+      </div>
+    </div>
+  </div>
+</div>
 {% endblock %}
 
 {% block scripts %}
 <script>
-const pre = new URLSearchParams(window.location.search).get('contact') || '';
-let cur = null;
+let ALL_ROWS = [];
+let CUR_FILTER = 'all';
+let CUR = null;
+const preselect = new URLSearchParams(window.location.search).get('contact') || '';
 
-async function init() {
-  const d = await apiFetch('/api/contacts');
-  const cs = (d.contacts || []).filter(c => !c.already_sent);
-  const sel = document.getElementById('pv-contact');
-  if (!cs.length) {
-    sel.innerHTML = '<option>No contacts</option>';
-    document.getElementById('pv-card').innerHTML = '<div class="hc-empty">No unsent contacts to preview yet.</div>';
+function setFilter(f) {
+  CUR_FILTER = f;
+  document.querySelectorAll('.ap-filter').forEach(b => {
+    b.classList.toggle('btn-primary', b.dataset.f === f);
+  });
+  renderTable();
+}
+
+function updateSelCount() {
+  document.getElementById('ap-sel-count').textContent = document.querySelectorAll('.ap-chk:checked').length;
+}
+
+async function loadApprovals() {
+  const d = await apiFetch('/api/drafts');
+  ALL_ROWS = (d.drafts || []).filter(r => !r.already_sent);
+  const readyPending = ALL_ROWS.filter(r => r.ready_to_approve && !r.approved).length;
+  const approved = ALL_ROWS.filter(r => r.approved).length;
+  const missingDraft = ALL_ROWS.filter(r => !r.has_draft).length;
+  const missingPdf = ALL_ROWS.filter(r => !r.resume_filename).length;
+
+  document.getElementById('ap-counts').innerHTML = `
+    <span class="pill pill-purple">Total Unsent: ${ALL_ROWS.length}</span>
+    <span class="pill pill-amber">Needs Approval: ${readyPending}</span>
+    <span class="pill pill-green">Approved: ${approved}</span>
+    <span class="pill pill-amber">Missing Draft: ${missingDraft}</span>
+    <span class="pill pill-red">Missing PDF: ${missingPdf}</span>`;
+  renderTable();
+}
+
+function renderTable() {
+  const q = (document.getElementById('ap-search').value || '').trim().toLowerCase();
+  let rows = ALL_ROWS.slice();
+  if (CUR_FILTER === 'needs_approval') rows = rows.filter(r => !r.approved && r.has_draft && r.resume_filename);
+  else if (CUR_FILTER === 'approved') rows = rows.filter(r => r.approved);
+  else if (CUR_FILTER === 'missing_draft') rows = rows.filter(r => !r.has_draft);
+  else if (CUR_FILTER === 'missing_pdf') rows = rows.filter(r => !r.resume_filename);
+
+  if (q) {
+    rows = rows.filter(r =>
+      (r.company_name || '').toLowerCase().includes(q) ||
+      (r.hr_email || '').toLowerCase().includes(q) ||
+      (r.subject || '').toLowerCase().includes(q)
+    );
+  }
+
+  const wrap = document.getElementById('ap-table-wrap');
+  if (!rows.length) {
+    wrap.innerHTML = '<div class="hc-empty">No unsent contacts match this filter.</div>';
+    updateSelCount();
     return;
   }
-  sel.innerHTML = cs.map(c => `<option value="${esc(c.id)}" ${c.id===pre?'selected':''}>${esc(c.company_name)} — ${esc(c.hr_email)}</option>`).join('');
-  await loadPreview();
+
+  wrap.innerHTML = `<div class="hc-table-wrap"><table class="hc-table"><thead><tr>
+    <th><input type="checkbox" onchange="document.querySelectorAll('.ap-chk').forEach(x=>x.checked=this.checked);updateSelCount();"></th>
+    <th>Company</th>
+    <th>HR Email</th>
+    <th>Unique Subject &amp; Preview</th>
+    <th>Resume PDF</th>
+    <th>Status</th>
+    <th>Actions</th>
+  </tr></thead><tbody>
+    ${rows.map(r => {
+      let badge = '<span class="pill pill-amber">Needs Approval</span>';
+      if (r.approved) badge = '<span class="pill pill-green">Approved</span>';
+      else if (!r.has_draft) badge = '<span class="pill pill-amber">Missing Draft</span>';
+      else if (!r.resume_filename) badge = '<span class="pill pill-red">Missing PDF</span>';
+
+      return `<tr>
+        <td><input type="checkbox" class="ap-chk" value="${esc(r.contact_id)}" onchange="updateSelCount()"></td>
+        <td><strong>${esc(r.company_name)}</strong>${r.job_role ? `<div style="font-size:11.5px;color:#64748B;">${esc(r.job_role)}</div>` : ''}</td>
+        <td style="font-size:12.5px;">${esc(r.hr_email)}</td>
+        <td style="max-width:300px;">
+          ${r.has_draft
+            ? `<div style="font-weight:600;font-size:12.5px;color:#0F172A;">${esc(r.subject)}</div><div style="font-size:11.5px;color:#64748B;margin-top:2px;">${esc(r.body_preview)}${r.body_preview.length >= 130 ? '…' : ''}</div>`
+            : '<span style="color:#94A3B8;font-size:12px;">Not generated yet</span>'}
+        </td>
+        <td>${r.resume_filename ? `<span class="pill pill-purple">${esc(r.resume_filename)}</span>` : '<span class="pill pill-red">No PDF</span>'}</td>
+        <td>${badge}</td>
+        <td>
+          <div class="hc-row" style="gap:6px;flex-wrap:nowrap;">
+            <button class="btn btn-sm" onclick="openReview('${esc(r.contact_id)}')">Review</button>
+            ${r.approved
+              ? `<button class="btn btn-sm btn-danger" onclick="quickToggle('${esc(r.contact_id)}', false)">Unapprove</button>`
+              : `<button class="btn btn-sm btn-primary" onclick="quickToggle('${esc(r.contact_id)}', true)" ${r.ready_to_approve ? '' : 'disabled'}>Approve</button>`}
+          </div>
+        </td>
+      </tr>`;
+    }).join('')}
+  </tbody></table></div>`;
+  updateSelCount();
 }
 
-async function loadPreview() {
-  const cid = document.getElementById('pv-contact').value; if (!cid) return;
-  cur = await apiFetch(`/api/drafts/${cid}`);
-  document.getElementById('pv-card').innerHTML = `
-    <div class="hc-between" style="border-bottom:1px solid #E5E7EB;padding-bottom:12px;margin-bottom:16px;">
-      <div>
-        <div style="font-size:17px;font-weight:700;">${esc(cur.subject)}</div>
-        <div style="font-size:13px;color:#64748B;margin-top:4px;">From: <strong>{{ gmail.email or user.email }}</strong> &rarr; To: <strong>${esc(cur.contact.hr_email)}</strong> (${esc(cur.contact.company_name)})</div>
-      </div>
-      <span class="pill ${cur.approved?'pill-green':'pill-amber'}">${cur.approved?'Approved':'Awaiting Approval'}</span>
-    </div>
-    <div style="font-size:14px;line-height:1.7;padding:8px 0 18px 0;">${cur.body_html}</div>
-    <div style="background:#F8FAFC;border:1px solid #E5E7EB;border-radius:10px;padding:12px 14px;margin-bottom:16px;" class="hc-between">
-      <div>${cur.resume ? `&#128206; <strong>${esc(cur.resume.filename)}</strong> <span style="color:#64748B;font-size:12px;">(${formatBytes(cur.resume.file_size)})</span>` : '<span style="color:#DC2626;font-weight:600;">No PDF resume attached — assign one before approval</span>'}</div>
-      ${cur.resume ? `<a href="/api/resumes/${esc(cur.resume.id)}/preview" target="_blank" class="btn btn-sm">Preview PDF</a>` : ''}
-    </div>
-    <div class="hc-row" style="justify-content:flex-end;">
-      <a href="/composer?contact=${encodeURIComponent(cur.contact.id)}" class="btn">Edit Email</a>
-      <button class="btn btn-primary" onclick="approveNow()" ${!cur.resume?'disabled':''}>Approve Email</button>
-    </div>`;
+function switchTab(tab) {
+  const isPrev = tab === 'preview';
+  document.getElementById('am-pane-preview').style.display = isPrev ? 'block' : 'none';
+  document.getElementById('am-pane-edit').style.display = isPrev ? 'none' : 'flex';
+  document.getElementById('am-tab-preview').classList.toggle('btn-primary', isPrev);
+  document.getElementById('am-tab-edit').classList.toggle('btn-primary', !isPrev);
+  if (isPrev) {
+    document.getElementById('am-prev-subj').textContent = document.getElementById('am-subject').value;
+    document.getElementById('am-prev-body').innerHTML = esc(document.getElementById('am-body').value).replace(/\n/g, '<br>');
+  }
 }
 
-async function approveNow() {
-  if (!cur) return;
+async function openReview(cid) {
+  CUR = await apiFetch(`/api/drafts/${cid}`);
+  document.getElementById('am-company').textContent = CUR.contact.company_name;
+  document.getElementById('am-meta').textContent = `From: {{ gmail.email or user.email }} → To: ${CUR.contact.hr_email}`;
+  const pill = document.getElementById('am-status-pill');
+  pill.className = 'pill ' + (CUR.approved ? 'pill-green' : 'pill-amber');
+  pill.textContent = CUR.approved ? 'Approved' : 'Awaiting Approval';
+  document.getElementById('am-prev-subj').textContent = CUR.subject || '';
+  document.getElementById('am-prev-body').innerHTML = CUR.body_html || '';
+  document.getElementById('am-subject').value = CUR.subject || '';
+  document.getElementById('am-body').value = CUR.body || '';
+  document.getElementById('am-resume-box').innerHTML = CUR.resume
+    ? `<div class="hc-between"><span>&#128206; <strong>${esc(CUR.resume.filename)}</strong> <span style="color:#64748B;font-size:12px;">(${formatBytes(CUR.resume.file_size)})</span></span><a href="/api/resumes/${esc(CUR.resume.id)}/preview" target="_blank" class="btn btn-sm">Preview PDF</a></div>`
+    : '<span style="color:#DC2626;font-weight:600;font-size:13px;">No PDF resume assigned — assign one on HR Contacts before approving.</span>';
+  document.getElementById('am-approve-btn').disabled = !CUR.resume;
+  document.getElementById('am-unapprove-btn').style.display = CUR.approved ? 'inline-flex' : 'none';
+  switchTab('preview');
+  openModal('ap-modal');
+}
+
+async function regenOne() {
+  if (!CUR) return;
   try {
-    await apiFetch('/api/drafts', { method: 'POST', json: { contact_id: cur.contact.id, subject: cur.subject, body: cur.body, resume_id: cur.resume ? cur.resume.id : null, approve: true } });
-    toast('Email approved!', 'success'); await loadPreview();
+    const r = await apiFetch('/api/drafts/generate', { method: 'POST', json: { contact_id: CUR.contact.id, tone: 'professional' } });
+    document.getElementById('am-subject').value = r.subject;
+    document.getElementById('am-body').value = r.body;
+    document.getElementById('am-prev-subj').textContent = r.subject;
+    document.getElementById('am-prev-body').innerHTML = esc(r.body).replace(/\n/g, '<br>');
+    toast(`Regenerated unique email (${r.source})`, 'success');
+    await loadApprovals();
   } catch (e) { toast(e.message, 'error'); }
 }
 
-init();
+async function saveOne(approve) {
+  if (!CUR) return;
+  try {
+    await apiFetch('/api/drafts', {
+      method: 'POST',
+      json: {
+        contact_id: CUR.contact.id,
+        subject: document.getElementById('am-subject').value,
+        body: document.getElementById('am-body').value,
+        resume_id: CUR.resume ? CUR.resume.id : null,
+        approve,
+      }
+    });
+    toast(approve ? 'Approved this contact only!' : 'Saved edits for this contact only!', 'success');
+    closeModal('ap-modal');
+    await loadApprovals();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function setOneApproval(approve) {
+  if (!CUR) return;
+  await quickToggle(CUR.contact.id, approve);
+  closeModal('ap-modal');
+}
+
+async function quickToggle(cid, approve) {
+  try {
+    const r = await apiFetch('/api/drafts/approve-batch', { method: 'POST', json: { contact_ids: [cid], approve } });
+    if (approve && r.approved === 0) {
+      toast(r.missing_pdf ? 'Assign a PDF resume first.' : 'Generate or save a draft first.', 'error');
+    } else {
+      toast(approve ? 'Email approved (unique text kept)!' : 'Moved back to Draft.', 'success');
+    }
+    await loadApprovals();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function bulkApprove(approve, selectedOnly) {
+  const ids = selectedOnly ? [...document.querySelectorAll('.ap-chk:checked')].map(x => x.value) : [];
+  if (selectedOnly && !ids.length) return toast('Select at least one contact first.', 'error');
+  const label = approve
+    ? (selectedOnly ? `Approve ${ids.length} selected contact(s)?` : 'Approve ALL ready unsent contacts (has draft + PDF)?')
+    : `Unapprove ${ids.length} selected contact(s)?`;
+  const detail = approve ? '\n\nEach contact keeps its OWN unique subject and email body — nothing is overwritten.' : '';
+  if (!confirm(label + detail)) return;
+
+  try {
+    const r = await apiFetch('/api/drafts/approve-batch', { method: 'POST', json: { contact_ids: ids, approve } });
+    if (approve) {
+      toast(`Approved ${r.approved} unique email(s)` + (r.missing_draft ? `, ${r.missing_draft} missing draft` : '') + (r.missing_pdf ? `, ${r.missing_pdf} missing PDF` : ''), 'success');
+    } else {
+      toast(`Unapproved ${r.unapproved} email(s).`, 'success');
+    }
+    await loadApprovals();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+(async () => {
+  await loadApprovals();
+  if (preselect) openReview(preselect);
+})();
 </script>
 {% endblock %}

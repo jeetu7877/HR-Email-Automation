@@ -19,7 +19,10 @@
       <button id="gen-sel-btn" class="btn" onclick="genBatch(true)">Generate Selected</button>
       <button id="gen-all-btn" class="btn btn-primary" onclick="genBatch(false)">Generate Unique Emails for All Unsent</button>
     </div>
-    <a href="/send-center" class="btn btn-teal">Go to Send Center &rarr;</a>
+    <div class="hc-row">
+      <button class="btn" onclick="approveSelectedUnique()">Approve Selected (Keep Unique)</button>
+      <a href="/approvals" class="btn btn-teal">Go to Approvals &rarr;</a>
+    </div>
   </div>
   <div id="gen-table-wrap"><div class="hc-empty">Loading…</div></div>
 </div>
@@ -123,6 +126,17 @@ async function saveOne(approve) {
     });
     toast(approve ? 'Approved for sending!' : 'Edits saved!', 'success');
     closeModal('gen-modal');
+    await loadTable();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function approveSelectedUnique() {
+  const ids = [...document.querySelectorAll('.g-chk:checked')].map(x => x.value);
+  if (!ids.length) return toast('Select at least one contact first', 'error');
+  if (!confirm(`Approve ${ids.length} selected contact(s)? Each contact keeps its OWN unique generated email — nothing is overwritten.`)) return;
+  try {
+    const r = await apiFetch('/api/drafts/approve-batch', { method: 'POST', json: { contact_ids: ids, approve: true } });
+    toast(`Approved ${r.approved} unique email(s)` + (r.missing_draft ? `, ${r.missing_draft} missing draft` : '') + (r.missing_pdf ? `, ${r.missing_pdf} missing PDF` : ''), 'success');
     await loadTable();
   } catch (e) { toast(e.message, 'error'); }
 }

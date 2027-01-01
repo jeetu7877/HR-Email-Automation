@@ -46,6 +46,13 @@ def _base_context(request: Request, active_nav: str, page_title: str, user, sess
         unread_replies = db.execute(
             select(func.count(HRReply.id)).where(HRReply.user_id == user.id, HRReply.is_read.is_(False))
         ).scalar() or 0
+        pending_approvals = db.execute(
+            select(func.count(HRContact.id)).where(
+                HRContact.user_id == user.id,
+                HRContact.approved.is_(False),
+                HRContact.status.notin_(["Sent", "HR Replied"]),
+            )
+        ).scalar() or 0
         effective_code = (
             "owner"
             if (settings.owner_email and user.email.lower() == settings.owner_email)
@@ -74,6 +81,7 @@ def _base_context(request: Request, active_nav: str, page_title: str, user, sess
             "user_settings": user_settings,
             "alert_count": failed_count,
             "unread_replies": unread_replies,
+            "pending_approvals": pending_approvals,
             "google_oauth_enabled": settings.google_oauth_configured,
             "ai_enabled": bool(settings.gemini_api_key),
             "current_session_id": sess.id,
@@ -172,8 +180,9 @@ def composer_page(request: Request):
 
 
 @router.get("/preview", response_class=HTMLResponse)
+@router.get("/approvals", response_class=HTMLResponse)
 def preview_page(request: Request):
-    return _render_app_page(request, "preview.html", "preview", "Email Preview")
+    return _render_app_page(request, "preview.html", "approvals", "Email Approvals")
 
 
 @router.get("/send-center", response_class=HTMLResponse)

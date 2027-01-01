@@ -272,3 +272,64 @@ def test_expired_oauth_token_refresh(app_ctx):
             mock_build.return_value = MagicMock()
             build_user_gmail_service(app.state.settings, box, conn, db)
             assert mock_refresh.called
+
+
+def test_batch_approve_preserves_unique_emails_and_approvals_page(app_ctx):
+    app, _ = app_ctx
+    ca, _, csrf_a = _create_logged_in(app, "User A", "appr-a@example.com")
+    cb, _, csrf_b = _create_logged_in(app, "User B", "appr-b@example.com")
+
+    # Unauthenticated redirect check
+    anon = TestClient(app)
+    assert anon.get("/approvals", follow_redirects=False).status_code == 302
+    assert anon.get("/preview", follow_redirects=False).status_code == 302
+
+    # Authenticated page renders
+    assert ca.get("/approvals").status_code == 200
+    assert ca.get("/preview").status_code == 200
+
+    rid = ca.post("/api/resumes", files={"file": ("r.pdf", VALID_PDF, "application/pdf")}, headers={"X-CSRF-Token": csrf_a}).json()["id"]
+    c1 = ca.post("/api/contacts", json={"company_name": "Alpha", "hr_email": "hr@alpha.io", "job_role": "Backend Intern", "resume_id": rid}, headers={"X-CSRF-Token": csrf_a}).json()["id"]
+    c2 = ca.post("/api/contacts", json={"company_name": "Beta", "hr_email": "hr@beta.io", "job_role": "Frontend Intern", "resume_id": rid}, headers={"X-CSRF-Token": csrf_a}).json()["id"]
+    c3_nopdf = ca.post("/api/contacts", json={"company_name": "Gamma", "hr_email": "hr@gamma.io", "job_role": "Data Intern"}, headers={"X-CSRF-Token": csrf_a}).json()["id"]
+    c4_nodraft = ca.post("/api/contacts", json={"company_name": "Delta", "hr_email": "hr@delta.io", "resume_id": rid}, headers={"X-CSRF-Token": csrf_a}).json()["id"]
+    # First uploaded resume auto-becomes default, so explicitly clear c3's resume to test missing_pdf guard
+    with system_session(app.state.session_factory) as db:
+        g_row = db.execute(select(HRContact).where(HRContact.id == c3_nopdf)).scalar_one()
+        g_row.resume_id = None
+
+    # Give c1, c2, c3 unique drafts; leave c4 with no draft
+    ca.post("/api/drafts/generate-batch", json={"contact_ids": [c1, c2, c3_nopdf], "tone": "professional"}, headers={"X-CSRF-Token": csrf_a})
+    before = {
+        cid: (ca.get(f"/api/drafts/{cid}").json()["subject"], ca.get(f"/api/drafts/{cid}").json()["body"])
+        for cid in (c1, c2)
+    }
+    assert before[c1][0] != before[c2][0] and before[c1][1] != before[c2][1]
+
+    # Bulk approve ALL ready contacts — must NOT overwrite subject/body!
+    res = ca.post("/api/drafts/approve-batch", json={"contact_ids": [], "approve": True}, headers={"X-CSRF-Token": csrf_a}).json()
+    assert res["ok"] is True
+    assert res["approved"] == 2
+    assert res["missing_pdf"] == 1
+    assert res["missing_draft"] == 1
+
+    # Verify EXACT unique subjects & bodies were preserved untouched
+    after = {
+        cid: ca.get(f"/api/drafts/{cid}").json()
+        for cid in (c1, c2)
+    }
+    assert after[c1]["approved"] is True and after[c2]["approved"] is True
+    assert (after[c1]["subject"], after[c1]["body"]) == before[c1]
+    assert (after[c2]["subject"], after[c2]["body"]) == before[c2]
+
+    # Cross-user isolation: User B cannot approve/unapprove User A's contacts
+    rb = cb.post("/api/drafts/approve-batch", json={"contact_ids": [c1, c2], "approve": False}, headers={"X-CSRF-Token": csrf_b}).json()
+    assert rb["unapproved"] == 0
+    assert ca.get(f"/api/drafts/{c1}").json()["approved"] is True
+
+    # User A can unapprove cleanly without losing unique text
+    ru = ca.post("/api/drafts/approve-batch", json={"contact_ids": [c1], "approve": False}, headers={"X-CSRF-Token": csrf_a}).json()
+    assert ru["unapproved"] == 1
+    d1_un = ca.get(f"/api/drafts/{c1}").json()
+    assert d1_un["approved"] is False
+    assert (d1_un["subject"], d1_un["body"]) == before[c1]
