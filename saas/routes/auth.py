@@ -21,15 +21,16 @@ from saas.crypto import (
 )
 from saas.db import system_session, tenant_session
 from saas.email_utils import validate_email_addr
-from saas.mailer import send_password_reset_email, send_verification_email
+from saas.mailer import send_password_reset_email, send_verification_email, send_welcome_email
 from saas.models import (
+    EmailVerificationToken,
     GmailConnection,
+    PasswordResetToken,
     Subscription,
     User,
     UserProfile,
     UserSession,
     UserSetting,
-    VerificationToken,
 )
 from saas.oauth import (
     OAuthError,
@@ -68,14 +69,11 @@ def _provision_new_user_records(db, user: User, full_name: str = "", avatar_url:
 
 def _create_verification_token(db, user_id: str, purpose: str, hours: int) -> str:
     raw = generate_token(32)
-    db.add(
-        VerificationToken(
-            user_id=user_id,
-            purpose=purpose,
-            token_hash=sha256_hex(raw),
-            expires_at=datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=hours),
-        )
-    )
+    expires = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=hours)
+    if purpose == "verify_email":
+        db.add(EmailVerificationToken(user_id=user_id, token_hash=sha256_hex(raw), expires_at=expires))
+    else:
+        db.add(PasswordResetToken(user_id=user_id, token_hash=sha256_hex(raw), expires_at=expires))
     db.flush()
     return raw
 
@@ -209,9 +207,9 @@ def login_submit(
         if not user or not user.is_active or not verify_password(password, user.password_hash):
             log_audit(request, "user.login_failed", resource="auth", details=norm_email)
             return RedirectResponse(url="/login?error=Invalid+email+or+password.", status_code=303)
-        if not user.is_verified and settings.smtp_configured:
+        if not user.is_verified:
             return RedirectResponse(
-                url="/login?error=Please+verify+your+email+address+first.+Check+your+inbox+or+use+Forgot+Password.",
+                url="/login?error=Please+verify+your+email+address+before+signing+in.+Need+a+new+link%3F+Use+Resend+Verification.",
                 status_code=303,
             )
         if user.password_hash and needs_rehash(user.password_hash):
@@ -227,30 +225,98 @@ def login_submit(
 
 @router.get("/verify-email", response_class=HTMLResponse)
 def verify_email(request: Request, token: str = Query("")):
+    settings: Settings = request.app.state.settings
     if not token:
-        return RedirectResponse(url="/login?error=Missing+verification+token.", status_code=303)
+        return request.app.state.templates.TemplateResponse(
+            request=request,
+            name="auth_verify_result.html",
+            context={"app_name": settings.app_name, "success": False, "title": "Invalid Link", "message": "Missing email verification token."},
+            status_code=400,
+        )
     now = datetime.datetime.now(datetime.timezone.utc)
     thash = sha256_hex(token)
+    user_email = ""
+    user_name = ""
     with system_session(request.app.state.session_factory) as db:
         rec = db.execute(
-            select(VerificationToken).where(
-                VerificationToken.token_hash == thash,
-                VerificationToken.purpose == "verify_email",
-            )
+            select(EmailVerificationToken).where(EmailVerificationToken.token_hash == thash)
         ).scalar_one_or_none()
         if not rec or rec.used_at is not None:
-            return RedirectResponse(url="/login?error=Invalid+or+already+used+verification+link.", status_code=303)
+            return request.app.state.templates.TemplateResponse(
+                request=request,
+                name="auth_verify_result.html",
+                context={"app_name": settings.app_name, "success": False, "title": "Link Already Used or Invalid", "message": "This verification link is invalid or has already been used. You can request a fresh link below."},
+                status_code=400,
+            )
         exp = rec.expires_at if rec.expires_at.tzinfo else rec.expires_at.replace(tzinfo=datetime.timezone.utc)
         if exp <= now:
-            return RedirectResponse(url="/login?error=Verification+link+has+expired.", status_code=303)
+            return request.app.state.templates.TemplateResponse(
+                request=request,
+                name="auth_verify_result.html",
+                context={"app_name": settings.app_name, "success": False, "title": "Verification Link Expired", "message": "This verification link has expired. Request a new verification email to continue."},
+                status_code=400,
+            )
         user = db.execute(select(User).where(User.id == rec.user_id)).scalar_one_or_none()
         if not user:
-            return RedirectResponse(url="/login?error=Account+not+found.", status_code=303)
+            return request.app.state.templates.TemplateResponse(
+                request=request,
+                name="auth_verify_result.html",
+                context={"app_name": settings.app_name, "success": False, "title": "Account Not Found", "message": "We could not find an account matching this link."},
+                status_code=404,
+            )
+        prof = db.execute(select(UserProfile).where(UserProfile.user_id == user.id)).scalar_one_or_none()
         user.is_verified = True
         rec.used_at = now
         uid = user.id
+        user_email = user.email
+        user_name = prof.full_name if prof else ""
+    send_welcome_email(settings, user_email, user_name)
     log_audit(request, "user.email_verified", user_id=uid, resource="users")
-    return RedirectResponse(url="/login?msg=Email+verified!+You+can+now+sign+in.", status_code=303)
+    return request.app.state.templates.TemplateResponse(
+        request=request,
+        name="auth_verify_result.html",
+        context={"app_name": settings.app_name, "success": True, "title": "Email Verified!", "message": "Your account is verified and ready. A welcome email has been sent — you can now sign in."},
+    )
+
+
+@router.get("/resend-verification", response_class=HTMLResponse)
+def resend_verification_page(request: Request, error: str = "", msg: str = ""):
+    settings: Settings = request.app.state.settings
+    resp = request.app.state.templates.TemplateResponse(
+        request=request,
+        name="auth_resend.html",
+        context={"app_name": settings.app_name, "error": error, "msg": msg},
+    )
+    ensure_csrf_cookie(request, resp, settings)
+    return resp
+
+
+@router.post("/resend-verification")
+def resend_verification_submit(request: Request, email: str = Form(...), csrf_token: str = Form("")):
+    settings: Settings = request.app.state.settings
+    enforce_rate_limit(request, "resend_verify", 5, 300)
+    verify_csrf(request, form_token=csrf_token)
+
+    ok, norm_email, _ = validate_email_addr(email)
+    verify_raw = ""
+    full_name = ""
+    if ok:
+        with system_session(request.app.state.session_factory) as db:
+            user = db.execute(select(User).where(User.email == norm_email)).scalar_one_or_none()
+            if user and user.is_active and not user.is_verified:
+                prof = db.execute(select(UserProfile).where(UserProfile.user_id == user.id)).scalar_one_or_none()
+                full_name = prof.full_name if prof else ""
+                verify_raw = _create_verification_token(db, user.id, "verify_email", hours=24)
+                log_audit(request, "user.verify_resent", user_id=user.id, resource="auth")
+        if verify_raw:
+            verify_url = f"{settings.app_base_url}/verify-email?token={verify_raw}"
+            send_verification_email(settings, norm_email, full_name, verify_url)
+
+    # Generic response prevents email enumeration
+    return RedirectResponse(
+        url="/resend-verification?msg=If+an+unverified+account+exists+for+that+email,+a+new+verification+link+has+been+sent.",
+        status_code=303,
+    )
 
 
 @router.get("/forgot-password", response_class=HTMLResponse)
@@ -323,10 +389,7 @@ def reset_password_submit(
     thash = sha256_hex(token)
     with system_session(request.app.state.session_factory) as db:
         rec = db.execute(
-            select(VerificationToken).where(
-                VerificationToken.token_hash == thash,
-                VerificationToken.purpose == "reset_password",
-            )
+            select(PasswordResetToken).where(PasswordResetToken.token_hash == thash)
         ).scalar_one_or_none()
         if not rec or rec.used_at is not None:
             return RedirectResponse(url="/login?error=Invalid+or+expired+reset+link.", status_code=303)

@@ -216,3 +216,65 @@ def test_password_change_revokes_other_sessions_and_migration(saas_env):
     assert new_client.get("/api/contacts").json()["contacts"] == []
     assert new_client.get("/api/history").json()["history"] == []
     assert new_client.get("/api/resumes").json()["resumes"] == []
+
+
+def test_unverified_login_blocked_resend_single_use_and_replace_pdf(saas_env):
+    app, _, _ = saas_env
+    from saas.models import EmailVerificationToken
+    c = TestClient(app)
+    c.get("/signup")
+    csrf = c.cookies.get("hc_csrf", "")
+    r = c.post(
+        "/signup",
+        data={"full_name": "Verify Test", "email": "vt@example.com", "password": "Password123!", "confirm_password": "Password123!", "csrf_token": csrf},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+
+    # Unverified login MUST be blocked even without SMTP
+    bad_login = c.post("/login", data={"email": "vt@example.com", "password": "Password123!", "csrf_token": csrf}, follow_redirects=False)
+    assert bad_login.status_code == 303 and "verify" in bad_login.headers["location"].lower()
+    assert "hc_session" not in c.cookies
+
+    # Resend verification page returns generic non-enumerating message
+    rs = c.post("/resend-verification", data={"email": "vt@example.com", "csrf_token": csrf}, follow_redirects=False)
+    assert rs.status_code == 303
+    rs_fake = c.post("/resend-verification", data={"email": "nobody@example.com", "csrf_token": csrf}, follow_redirects=False)
+    assert rs.headers["location"] == rs_fake.headers["location"]
+
+    # Mint a known token directly and test single-use verification page
+    from saas.crypto import sha256_hex
+    import datetime
+    with system_session(app.state.session_factory) as db:
+        u = db.execute(select(User).where(User.email == "vt@example.com")).scalar_one()
+        db.add(EmailVerificationToken(
+            user_id=u.id,
+            token_hash=sha256_hex("raw-test-token-12345"),
+            expires_at=datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=1),
+        ))
+    ok_v = c.get("/verify-email?token=raw-test-token-12345")
+    assert ok_v.status_code == 200 and "Email Verified" in ok_v.text
+    # Second use MUST fail (single-use!)
+    reuse_v = c.get("/verify-email?token=raw-test-token-12345")
+    assert reuse_v.status_code == 400
+
+    # Now login succeeds!
+    good_login = c.post("/login", data={"email": "vt@example.com", "password": "Password123!", "csrf_token": csrf}, follow_redirects=False)
+    assert good_login.status_code == 303 and "hc_session" in c.cookies
+
+    # Upload + Replace PDF + designation/linkedin contact fields
+    up = c.post("/api/resumes", files={"file": ("v1.pdf", VALID_PDF, "application/pdf")}, headers={"X-CSRF-Token": csrf})
+    assert up.status_code == 201
+    rid = up.json()["id"]
+    rep = c.post(f"/api/resumes/{rid}/replace", files={"file": ("v2.pdf", VALID_PDF + b"%updated", "application/pdf")}, headers={"X-CSRF-Token": csrf})
+    assert rep.status_code == 200 and rep.json()["filename"] == "v2.pdf"
+    assert c.get(f"/api/resumes/{rid}/download").content == VALID_PDF + b"%updated"
+
+    cc = c.post(
+        "/api/contacts",
+        json={"company_name": "TechCo", "hr_email": "rec@techco.com", "designation": "Lead Recruiter", "linkedin_url": "https://linkedin.com/in/rec"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert cc.status_code == 201
+    listed = c.get("/api/contacts?sort=company").json()["contacts"]
+    assert listed[0]["designation"] == "Lead Recruiter" and listed[0]["linkedin_url"] == "https://linkedin.com/in/rec"

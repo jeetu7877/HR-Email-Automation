@@ -28,6 +28,9 @@ RLS_TABLES = (
     "subscriptions",
     "user_sessions",
     "verification_tokens",
+    "email_verification_tokens",
+    "password_reset_tokens",
+    "user_usage",
 )
 
 # Permanent database-level duplicate-send unique partial index (PostgreSQL & SQLite!)
@@ -57,10 +60,43 @@ def build_engine(database_url: str) -> Engine:
 
 
 def init_database(engine: Engine) -> None:
-    """Create tables, permanent duplicate-send index, and PostgreSQL RLS policies idempotently."""
+    """Create tables, safe additive column migrations, duplicate-send index, seed plans, and RLS policies."""
     Base.metadata.create_all(bind=engine)
     with engine.begin() as conn:
+        # Safe additive migrations for existing deployed databases (preserves all records!)
+        if engine.dialect.name == "postgresql":
+            conn.execute(text("ALTER TABLE hr_contacts ADD COLUMN IF NOT EXISTS designation VARCHAR(160) NOT NULL DEFAULT ''"))
+            conn.execute(text("ALTER TABLE hr_contacts ADD COLUMN IF NOT EXISTS linkedin_url VARCHAR(500) NOT NULL DEFAULT ''"))
+        else:
+            cols = {row[1] for row in conn.execute(text("PRAGMA table_info(hr_contacts)")).fetchall()}
+            if "designation" not in cols:
+                conn.execute(text("ALTER TABLE hr_contacts ADD COLUMN designation VARCHAR(160) NOT NULL DEFAULT ''"))
+            if "linkedin_url" not in cols:
+                conn.execute(text("ALTER TABLE hr_contacts ADD COLUMN linkedin_url VARCHAR(500) NOT NULL DEFAULT ''"))
+
         conn.execute(text(UNIQUE_SENT_INDEX_SQL))
+        # Seed subscription_plans idempotently
+        for code, name, mc, dl, mr, pl in [
+            ("free", "Free", 50, 20, 3, "$0 / month"),
+            ("pro", "Pro", 5000, 250, 50, "Coming Soon"),
+            ("owner", "Owner", 50000, 500, 200, "Internal"),
+        ]:
+            if engine.dialect.name == "postgresql":
+                conn.execute(
+                    text(
+                        "INSERT INTO subscription_plans (code, name, max_contacts, daily_email_limit, max_resumes, price_label) "
+                        "VALUES (:c, :n, :mc, :dl, :mr, :pl) ON CONFLICT (code) DO NOTHING"
+                    ),
+                    {"c": code, "n": name, "mc": mc, "dl": dl, "mr": mr, "pl": pl},
+                )
+            else:
+                conn.execute(
+                    text(
+                        "INSERT OR IGNORE INTO subscription_plans (code, name, max_contacts, daily_email_limit, max_resumes, price_label) "
+                        "VALUES (:c, :n, :mc, :dl, :mr, :pl)"
+                    ),
+                    {"c": code, "n": name, "mc": mc, "dl": dl, "mr": mr, "pl": pl},
+                )
         if engine.dialect.name == "postgresql":
             apply_postgres_rls(conn)
 

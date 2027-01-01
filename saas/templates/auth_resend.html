@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Resend Verification — {{ app_name }}</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+<div class="hc-auth-wrap">
+  <div class="hc-auth-card">
+    <h1 style="font-size:21px;margin:0 0 4px 0;text-align:center;">Resend verification email</h1>
+    <p style="font-size:13px;color:#64748B;text-align:center;margin:0 0 18px 0;">Enter the email address you registered with to get a fresh verification link.</p>
+    {% if error %}<div class="hc-alert hc-alert-error" style="margin-bottom:12px;">{{ error }}</div>{% endif %}
+    {% if msg %}<div class="hc-alert hc-alert-success" style="margin-bottom:12px;">{{ msg }}</div>{% endif %}
+    <form method="post" action="/resend-verification" class="hc-stack" style="gap:12px;">
+      <div class="hc-field">
+        <label class="hc-label" for="email">Email Address</label>
+        <input id="email" name="email" type="email" class="hc-input" required placeholder="you@example.com">
+      </div>
+      <button type="submit" class="btn btn-primary btn-block" style="height:44px;">Send Verification Link</button>
+    </form>
+    <p style="font-size:13px;text-align:center;margin:16px 0 0 0;"><a href="/login" style="color:#5638F5;font-weight:600;">&larr; Back to login</a></p>
+  </div>
+</div>
+<script src="/static/js/app.js"></script>
+</body>
+</html>

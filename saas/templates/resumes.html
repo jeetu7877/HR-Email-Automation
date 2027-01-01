@@ -43,10 +43,18 @@ async function loadResumes() {
       <div class="hc-row">
         <a href="${esc(r.preview_url)}" target="_blank" class="btn btn-sm">Preview</a>
         <a href="${esc(r.download_url)}" class="btn btn-sm">Download</a>
+        <label class="btn btn-sm" style="cursor:pointer;">Replace PDF<input type="file" accept="application/pdf,.pdf" style="display:none;" onchange="replaceResume('${esc(r.id)}', this)"></label>
         ${r.is_default ? '' : `<button class="btn btn-sm" onclick="makeDefault('${esc(r.id)}')">Set Default</button>`}
         <button class="btn btn-sm btn-danger" onclick="delResume('${esc(r.id)}')">Delete</button>
       </div>
     </div>`).join('')}</div>`;
+}
+
+async function replaceResume(id, inp) {
+  const f = inp.files[0]; if (!f) return;
+  const fd = new FormData(); fd.append('file', f);
+  try { await apiFetch(`/api/resumes/${id}/replace`, { method: 'POST', body: fd }); toast('Resume replaced securely!', 'success'); await loadResumes(); }
+  catch (e) { toast(e.message, 'error'); }
 }
 
 async function uploadResume() {

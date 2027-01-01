@@ -105,6 +105,29 @@ def send_verification_email(settings: Settings, to_email: str, name: str, verify
     return send_platform_email(settings, to_email, f"Verify your {settings.app_name} email", text_body, html_body)
 
 
+def send_welcome_email(settings: Settings, to_email: str, name: str) -> tuple[bool, str]:
+    greeting = f"Hi {html.escape(name)}," if name else "Hi there,"
+    dash_url = f"{settings.app_base_url}/dashboard"
+    text_body = (
+        f"Welcome to {settings.app_name}!\n\n"
+        "Your email is verified and your private outreach workspace is ready.\n"
+        f"Get started here: {dash_url}\n"
+    )
+    html_body = _auth_email_shell(
+        settings,
+        heading=f"Welcome to {settings.app_name}!",
+        body_html=(
+            f"<p>{greeting}</p>"
+            "<p>Your email address is now verified. Your private workspace, encrypted resume vault, "
+            "and personal Gmail OAuth integration are ready.</p>"
+        ),
+        cta_label="Open Dashboard",
+        cta_url=dash_url,
+        note="You're receiving this because you verified your account on HR Connect AI.",
+    )
+    return send_platform_email(settings, to_email, f"Welcome to {settings.app_name}!", text_body, html_body)
+
+
 def send_password_reset_email(settings: Settings, to_email: str, reset_url: str) -> tuple[bool, str]:
     text_body = (
         f"We received a password reset request for your {settings.app_name} account.\n\n"

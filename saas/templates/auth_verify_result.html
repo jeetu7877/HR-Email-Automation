@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }} — {{ app_name }}</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+<div class="hc-auth-wrap">
+  <div class="hc-auth-card" style="text-align:center;">
+    <div style="width:54px;height:54px;border-radius:50%;margin:0 auto 14px auto;display:flex;align-items:center;justify-content:center;
+      background:{% if success %}#ECFDF5{% else %}#FEF2F2{% endif %};color:{% if success %}#16A36A{% else %}#DC2626{% endif %};font-size:26px;font-weight:800;">
+      {% if success %}&#10003;{% else %}&#33;{% endif %}
+    </div>
+    <h1 style="font-size:22px;margin:0 0 8px 0;">{{ title }}</h1>
+    <p style="font-size:13.5px;color:#475569;line-height:1.6;margin:0 0 22px 0;">{{ message }}</p>
+    {% if success %}
+      <a href="/login" class="btn btn-primary btn-block" style="height:44px;">Sign In to Your Workspace &rarr;</a>
+    {% else %}
+      <div class="hc-stack" style="gap:10px;">
+        <a href="/resend-verification" class="btn btn-primary btn-block" style="height:44px;">Resend Verification Email</a>
+        <a href="/login" class="btn btn-block" style="height:44px;">Back to Login</a>
+      </div>
+    {% endif %}
+  </div>
+</div>
+</body>
+</html>

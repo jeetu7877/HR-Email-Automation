@@ -34,7 +34,10 @@
       </div>
       <div class="hc-field">
         <label class="hc-label" for="password">Password (min 8 characters)</label>
-        <input id="password" name="password" type="password" class="hc-input" required minlength="8" placeholder="••••••••">
+        <div style="display:flex;gap:6px;">
+          <input id="password" name="password" type="password" class="hc-input" required minlength="8" placeholder="••••••••" style="flex:1;">
+          <button type="button" class="btn btn-sm" style="height:44px;min-width:62px;" onclick="togglePw('password', this)">Show</button>
+        </div>
       </div>
       <div class="hc-field">
         <label class="hc-label" for="confirm_password">Confirm Password</label>

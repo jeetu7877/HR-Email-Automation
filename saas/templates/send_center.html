@@ -23,6 +23,7 @@
       <div style="font-size:12.5px;color:#64748B;">Only explicitly approved, unsent contacts with a PDF resume will send.</div>
     </div>
     <div class="hc-row">
+      <button class="btn" onclick="sendBatch('retry')" {% if not gmail.connected %}disabled{% endif %}>Retry Failed</button>
       <button class="btn" onclick="sendBatch('selected')" {% if not gmail.connected %}disabled{% endif %}>Send Selected</button>
       <button class="btn btn-primary" onclick="sendBatch('all_unsent')" {% if not gmail.connected %}disabled{% endif %}>Send to All Unsent Contacts</button>
     </div>

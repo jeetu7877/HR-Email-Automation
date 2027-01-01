@@ -33,13 +33,19 @@
           <label class="hc-label" for="password" style="margin:0;">Password</label>
           <a href="/forgot-password" style="font-size:12px;color:#5638F5;font-weight:500;">Forgot password?</a>
         </div>
-        <input id="password" name="password" type="password" class="hc-input" required placeholder="••••••••">
+        <div style="display:flex;gap:6px;">
+          <input id="password" name="password" type="password" class="hc-input" required placeholder="••••••••" style="flex:1;">
+          <button type="button" class="btn btn-sm" style="height:44px;min-width:62px;" onclick="togglePw('password', this)">Show</button>
+        </div>
       </div>
-      <button type="submit" class="btn btn-primary btn-block" style="height:42px;margin-top:4px;">Sign In</button>
+      <button type="submit" class="btn btn-primary btn-block" style="height:44px;margin-top:4px;">Sign In</button>
     </form>
 
-    <p style="font-size:13px;color:#64748B;text-align:center;margin:18px 0 0 0;">
+    <p style="font-size:13px;color:#64748B;text-align:center;margin:16px 0 0 0;">
       Don't have an account? <a href="/signup" style="color:#5638F5;font-weight:600;">Create one free</a>
+    </p>
+    <p style="font-size:12px;color:#64748B;text-align:center;margin:8px 0 0 0;">
+      Need a verification link? <a href="/resend-verification" style="color:#5638F5;font-weight:500;">Resend verification email</a>
     </p>
   </div>
 </div>

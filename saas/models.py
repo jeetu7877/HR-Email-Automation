@@ -168,6 +168,8 @@ class HRContact(Base):
     hr_name: Mapped[str] = mapped_column(String(160), nullable=False, default="")
     hr_email: Mapped[str] = mapped_column(String(320), nullable=False)
     normalized_email: Mapped[str] = mapped_column(String(320), nullable=False)
+    designation: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    linkedin_url: Mapped[str] = mapped_column(String(500), nullable=False, default="")
     company_website: Mapped[str] = mapped_column(String(500), nullable=False, default="")
     job_role: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
@@ -265,3 +267,48 @@ class AuditLog(Base):
     ip_address: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     details: Mapped[str] = mapped_column(Text, nullable=False, default="")
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class EmailVerificationToken(Base):
+    __tablename__ = "email_verification_tokens"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    expires_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class PasswordResetToken(Base):
+    __tablename__ = "password_reset_tokens"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    expires_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class SubscriptionPlan(Base):
+    __tablename__ = "subscription_plans"
+
+    code: Mapped[str] = mapped_column(String(20), primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    max_contacts: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
+    daily_email_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=20)
+    max_resumes: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
+    price_label: Mapped[str] = mapped_column(String(40), nullable=False, default="$0 / month")
+
+
+class UserUsage(Base):
+    __tablename__ = "user_usage"
+    __table_args__ = (UniqueConstraint("user_id", "usage_date", name="uq_user_usage_day"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    usage_date: Mapped[str] = mapped_column(String(16), nullable=False)
+    emails_sent: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    ai_generations: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)

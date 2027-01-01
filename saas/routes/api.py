@@ -54,6 +54,8 @@ def _serialize_contact(c: HRContact, resume_map: dict[str, ResumeFile], sent_ema
         "company_name": c.company_name,
         "hr_name": c.hr_name,
         "hr_email": c.hr_email,
+        "designation": c.designation,
+        "linkedin_url": c.linkedin_url,
         "company_website": c.company_website,
         "job_role": c.job_role,
         "notes": c.notes,
@@ -91,6 +93,8 @@ class ContactIn(BaseModel):
     company_name: str
     hr_email: str
     hr_name: str = ""
+    designation: str = ""
+    linkedin_url: str = ""
     company_website: str = ""
     job_role: str = ""
     notes: str = ""
@@ -98,10 +102,11 @@ class ContactIn(BaseModel):
 
 
 @router.get("/contacts")
-def list_contacts(request: Request, q: str = "", status_filter: str = "", company: str = ""):
+def list_contacts(request: Request, q: str = "", status_filter: str = "", company: str = "", sort: str = "newest"):
     user, _ = require_user(request)
     with tenant_session(request.app.state.session_factory, user.id) as db:
-        stmt = select(HRContact).where(HRContact.user_id == user.id).order_by(HRContact.created_at.desc())
+        order_col = HRContact.company_name.asc() if sort == "company" else (HRContact.created_at.asc() if sort == "oldest" else HRContact.created_at.desc())
+        stmt = select(HRContact).where(HRContact.user_id == user.id).order_by(order_col)
         if status_filter and status_filter != "All":
             stmt = stmt.where(HRContact.status == status_filter)
         if company:
@@ -160,6 +165,8 @@ def create_contact(request: Request, payload: ContactIn):
             hr_name=payload.hr_name.strip()[:160],
             hr_email=norm_email,
             normalized_email=norm_email,
+            designation=payload.designation.strip()[:160],
+            linkedin_url=payload.linkedin_url.strip()[:500],
             company_website=payload.company_website.strip()[:500],
             job_role=payload.job_role.strip()[:200],
             notes=payload.notes.strip()[:2000],
@@ -199,6 +206,8 @@ def update_contact(request: Request, contact_id: str, payload: ContactIn):
         c.hr_name = payload.hr_name.strip()[:160]
         c.hr_email = norm_email
         c.normalized_email = norm_email
+        c.designation = payload.designation.strip()[:160]
+        c.linkedin_url = payload.linkedin_url.strip()[:500]
         c.company_website = payload.company_website.strip()[:500]
         c.job_role = payload.job_role.strip()[:200]
         c.notes = payload.notes.strip()[:2000]
@@ -423,6 +432,31 @@ def set_default_resume(request: Request, resume_id: str):
     return {"ok": True}
 
 
+@router.post("/resumes/{resume_id}/replace")
+async def replace_resume(request: Request, resume_id: str, file: UploadFile = File(...)):
+    user, _ = require_user(request)
+    verify_csrf(request)
+    settings: Settings = request.app.state.settings
+    box: SecretBox = request.app.state.secret_box
+    raw = await file.read()
+    try:
+        stored = store_encrypted_resume(box, user.id, file.filename or "resume.pdf", raw, max_mb=settings.max_resume_mb)
+    except ResumeValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    with tenant_session(request.app.state.session_factory, user.id) as db:
+        r = db.execute(select(ResumeFile).where(ResumeFile.id == resume_id, ResumeFile.user_id == user.id)).scalar_one_or_none()
+        if not r:
+            raise HTTPException(status_code=404, detail="Resume not found.")
+        r.filename = stored["filename"]
+        r.encrypted_content = stored["encrypted_content"]
+        r.file_size = stored["file_size"]
+        r.sha256_hash = stored["sha256_hash"]
+        r.uploaded_at = datetime.datetime.now(datetime.timezone.utc)
+    log_audit(request, "resume.replaced", user_id=user.id, resource=f"resume_files:{resume_id}")
+    return {"ok": True, "filename": stored["filename"], "file_size": stored["file_size"]}
+
+
 @router.delete("/resumes/{resume_id}")
 def delete_resume(request: Request, resume_id: str):
     user, _ = require_user(request)
@@ -592,6 +626,10 @@ def send_batch(request: Request, payload: SendBatchIn):
         if payload.mode == "all_unsent":
             candidates = db.execute(
                 select(HRContact).where(HRContact.user_id == user.id, HRContact.approved.is_(True))
+            ).scalars().all()
+        elif payload.mode == "retry":
+            candidates = db.execute(
+                select(HRContact).where(HRContact.user_id == user.id, HRContact.status == "Failed")
             ).scalars().all()
         else:
             candidates = db.execute(

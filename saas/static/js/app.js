@@ -92,3 +92,11 @@ function formatBytes(b) {
   if (b < 1024 * 1024) return Math.round(b / 1024) + ' KB';
   return (b / (1024 * 1024)).toFixed(1) + ' MB';
 }
+
+function togglePw(id, btn) {
+  const inp = document.getElementById(id);
+  if (!inp) return;
+  const showing = inp.type === 'text';
+  inp.type = showing ? 'password' : 'text';
+  btn.textContent = showing ? 'Show' : 'Hide';
+}
