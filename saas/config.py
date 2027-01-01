@@ -76,7 +76,9 @@ class Settings:
     google_client_secret: str
     google_login_redirect_uri: str
     google_gmail_redirect_uri: str
-    # Dedicated platform SMTP for verification & password reset emails ONLY
+    # Dedicated platform transactional email (HTTPS Brevo/Resend recommended on Render Free; SMTP fallback)
+    brevo_api_key: str
+    resend_api_key: str
     smtp_host: str
     smtp_port: int
     smtp_user: str
@@ -100,7 +102,11 @@ class Settings:
 
     @property
     def smtp_configured(self) -> bool:
-        return bool(self.smtp_host and self.smtp_user and self.smtp_app_password)
+        return bool(
+            self.brevo_api_key
+            or self.resend_api_key
+            or (self.smtp_host and self.smtp_user and self.smtp_app_password)
+        )
 
 
 def load_settings() -> Settings:
@@ -150,6 +156,8 @@ def load_settings() -> Settings:
         google_client_secret=google_client_secret,
         google_login_redirect_uri=login_redirect,
         google_gmail_redirect_uri=gmail_redirect,
+        brevo_api_key=os.getenv("BREVO_API_KEY", "").strip(),
+        resend_api_key=os.getenv("RESEND_API_KEY", "").strip(),
         smtp_host=os.getenv("SMTP_HOST", "smtp.gmail.com").strip(),
         smtp_port=_int_env("SMTP_PORT", 587, 1, 65535),
         smtp_user=os.getenv("SMTP_USER", "").strip(),

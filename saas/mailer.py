@@ -1,4 +1,9 @@
-"""Dedicated platform Gmail SMTP mailer for account verification & password reset ONLY.
+"""Dedicated platform transactional mailer for verification, reset & welcome emails ONLY.
+
+Supports (in priority order):
+1. Brevo HTTP API (`BREVO_API_KEY` + `SMTP_FROM_EMAIL`) — HTTPS port 443, works on Render Free!
+2. Resend HTTP API (`RESEND_API_KEY` + `SMTP_FROM_EMAIL`) — HTTPS port 443, works on Render Free!
+3. SMTP (`SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_APP_PASSWORD`) — note Render Free blocks outbound SMTP ports 25/465/587.
 
 Never uses or shares any user's Gmail OAuth token.
 """
@@ -12,9 +17,61 @@ import ssl
 from email.message import EmailMessage
 from email.utils import formataddr
 
+import httpx
+
 from saas.config import Settings
 
 logger = logging.getLogger(__name__)
+
+
+def _send_via_brevo(settings: Settings, to_email: str, subject: str, text_body: str, html_body: str) -> tuple[bool, str]:
+    sender_email = settings.smtp_from_email
+    if not sender_email:
+        return False, "brevo_missing_sender_email"
+    try:
+        with httpx.Client(timeout=15.0) as client:
+            resp = client.post(
+                "https://api.brevo.com/v3/smtp/email",
+                headers={"api-key": settings.brevo_api_key, "Content-Type": "application/json"},
+                json={
+                    "sender": {"name": settings.smtp_from_name, "email": sender_email},
+                    "to": [{"email": to_email}],
+                    "subject": subject,
+                    "textContent": text_body,
+                    "htmlContent": html_body,
+                },
+            )
+        if resp.status_code in (200, 201, 202):
+            return True, "sent_brevo"
+        logger.error("Brevo API error HTTP %s: %s", resp.status_code, resp.text[:300])
+        return False, f"brevo_http_{resp.status_code}"
+    except Exception as exc:
+        logger.error("Brevo API exception: %s", exc)
+        return False, str(exc)
+
+
+def _send_via_resend(settings: Settings, to_email: str, subject: str, text_body: str, html_body: str) -> tuple[bool, str]:
+    sender = f"{settings.smtp_from_name} <{settings.smtp_from_email or 'onboarding@resend.dev'}>"
+    try:
+        with httpx.Client(timeout=15.0) as client:
+            resp = client.post(
+                "https://api.resend.com/emails",
+                headers={"Authorization": f"Bearer {settings.resend_api_key}", "Content-Type": "application/json"},
+                json={
+                    "from": sender,
+                    "to": [to_email],
+                    "subject": subject,
+                    "text": text_body,
+                    "html": html_body,
+                },
+            )
+        if resp.status_code in (200, 201):
+            return True, "sent_resend"
+        logger.error("Resend API error HTTP %s: %s", resp.status_code, resp.text[:300])
+        return False, f"resend_http_{resp.status_code}"
+    except Exception as exc:
+        logger.error("Resend API exception: %s", exc)
+        return False, str(exc)
 
 
 def send_platform_email(
@@ -24,15 +81,20 @@ def send_platform_email(
     text_body: str,
     html_body: str,
 ) -> tuple[bool, str]:
-    """Send transactional auth email via dedicated platform SMTP credentials."""
-    if not settings.smtp_configured:
+    """Send transactional auth email via Brevo HTTPS API, Resend HTTPS API, or SMTP."""
+    if settings.brevo_api_key:
+        return _send_via_brevo(settings, to_email, subject, text_body, html_body)
+    if settings.resend_api_key:
+        return _send_via_resend(settings, to_email, subject, text_body, html_body)
+    if not (settings.smtp_host and settings.smtp_user and settings.smtp_app_password):
         logger.warning(
-            "Platform SMTP not configured (set SMTP_HOST/SMTP_USER/SMTP_APP_PASSWORD). "
+            "No platform email provider configured (set BREVO_API_KEY + SMTP_FROM_EMAIL, "
+            "RESEND_API_KEY, or SMTP_HOST/SMTP_USER/SMTP_APP_PASSWORD). "
             "Skipped transactional email to %s with subject '%s'.",
             to_email,
             subject,
         )
-        return False, "smtp_not_configured"
+        return False, "email_provider_not_configured"
 
     msg = EmailMessage()
     msg["From"] = formataddr((settings.smtp_from_name, settings.smtp_from_email))
