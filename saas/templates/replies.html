@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="hc-page-head">
+  <div>
+    <h1 class="hc-page-title">HR Replies</h1>
+    <p class="hc-page-sub">Real replies detected from your connected Gmail inbox. Never shows fake or sample replies.</p>
+  </div>
+  <div class="hc-row">
+    <button id="sync-btn" class="btn btn-primary" onclick="syncNow()" {% if not gmail.connected or not gmail.has_readonly_scope %}disabled{% endif %}>Sync Gmail Replies Now</button>
+    <a href="/gmail" class="btn">Sync Settings</a>
+  </div>
+</div>
+
+{% if not gmail.connected %}
+<div class="hc-alert hc-alert-warn">Connect your Gmail account on <a href="/gmail" style="text-decoration:underline;font-weight:600;">Gmail Integration</a> to enable HR reply tracking.</div>
+{% elif not gmail.has_readonly_scope %}
+<div class="hc-alert hc-alert-error">
+  <strong>Missing Gmail Read Permission!</strong> Click <a href="/gmail" style="text-decoration:underline;font-weight:700;">Reconnect Gmail</a> and make sure you check <em>"Read your email"</em> alongside <em>"Send email"</em> on Google's permission screen.
+</div>
+{% endif %}
+
+<div id="sync-status-bar" class="hc-row" style="font-size:12.5px;color:#64748B;justify-content:space-between;">
+  <span id="last-sync-text">Last sync: {{ gmail.last_synced_at.strftime('%d %b %Y, %H:%M UTC') if gmail.last_synced_at else 'Never synced yet' }}</span>
+  <span id="sync-err-text" style="color:#DC2626;">{{ gmail.last_sync_error }}</span>
+</div>
+
+<div class="hc-card">
+  <div class="hc-between" style="margin-bottom:14px;">
+    <div class="hc-row" style="gap:6px;" id="filter-bar">
+      {% for flt in ["All", "Unread", "Interested", "Interview Scheduled", "Resume Requested", "Rejected", "Other"] %}
+      <button class="btn btn-sm {% if flt=='All' %}btn-teal{% endif %}" data-filter="{{ flt }}" onclick="setFilter(this)">{{ flt }}</button>
+      {% endfor %}
+    </div>
+    <input id="r-search" class="hc-input" style="max-width:260px;" placeholder="Search company, HR or reply…" oninput="loadReplies()">
+  </div>
+  <div id="replies-wrap"><div class="hc-empty">Loading replies…</div></div>
+</div>
+
+<div id="reply-modal" class="hc-modal-bg">
+  <div class="hc-modal" style="max-width:680px;">
+    <div class="hc-between" style="margin-bottom:10px;">
+      <div>
+        <h3 id="rm-title" style="margin:0;font-size:17px;"></h3>
+        <div id="rm-sub" style="font-size:12.5px;color:#64748B;margin-top:2px;"></div>
+      </div>
+      <button class="btn btn-sm" onclick="closeModal('reply-modal')">&times;</button>
+    </div>
+    <div id="rm-cls" class="hc-alert hc-alert-info" style="margin-bottom:12px;"></div>
+    <div style="margin-bottom:14px;">
+      <div class="hc-label">HR's Complete Reply</div>
+      <pre id="rm-body" style="white-space:pre-wrap;font-family:inherit;font-size:13.5px;line-height:1.65;background:#FFFFFF;border:1px solid #E5E7EB;border-radius:10px;padding:14px;margin:0;max-height:240px;overflow-y:auto;"></pre>
+    </div>
+    <details style="margin-bottom:16px;">
+      <summary style="cursor:pointer;font-size:13px;font-weight:600;color:#475569;">View Your Original Sent Email</summary>
+      <div style="margin-top:8px;background:#F8FAFC;border:1px solid #E5E7EB;border-radius:10px;padding:12px;">
+        <div id="rm-orig-subj" style="font-weight:600;font-size:13px;margin-bottom:6px;"></div>
+        <pre id="rm-orig-body" style="white-space:pre-wrap;font-family:inherit;font-size:12.5px;color:#475569;margin:0;max-height:180px;overflow-y:auto;"></pre>
+      </div>
+    </details>
+    <div class="hc-row" style="justify-content:space-between;">
+      <button id="rm-toggle-read" class="btn btn-sm" onclick="toggleRead()">Mark Unread</button>
+      <a id="rm-gmail-link" href="https://mail.google.com" target="_blank" rel="noopener" class="btn btn-primary btn-sm">Open in Gmail &rarr;</a>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let CUR_FILTER = 'All';
+let OPEN_REPLY = null;
+
+function catPill(cat) {
+  const cls = cat === 'Interview Scheduled' ? 'pill-green' : cat === 'Interested' ? 'pill-purple' : cat === 'Resume Requested' ? 'pill-amber' : cat === 'Rejected' ? 'pill-red' : '';
+  return `<span class="pill ${cls}">${esc(cat)}</span>`;
+}
+
+function setFilter(btn) {
+  CUR_FILTER = btn.dataset.filter;
+  document.querySelectorAll('#filter-bar button').forEach(b => b.classList.remove('btn-teal'));
+  btn.classList.add('btn-teal');
+  loadReplies();
+}
+
+async function loadReplies() {
+  const q = encodeURIComponent(document.getElementById('r-search').value || '');
+  const d = await apiFetch(`/api/replies?filter=${encodeURIComponent(CUR_FILTER)}&q=${q}`);
+  if (d.last_synced_at) document.getElementById('last-sync-text').textContent = 'Last sync: ' + d.last_synced_at.slice(0, 16).replace('T', ' ') + ' UTC';
+  document.getElementById('sync-err-text').textContent = d.last_sync_error || '';
+  const list = d.replies || [];
+  const wrap = document.getElementById('replies-wrap');
+  if (!list.length) {
+    wrap.innerHTML = '<div class="hc-empty">No matching HR replies yet. Real replies to emails sent from this platform will appear here after syncing.</div>';
+    return;
+  }
+  wrap.innerHTML = `<div class="hc-table-wrap"><table class="hc-table"><thead><tr><th>Status</th><th>Company / HR</th><th>Subject &amp; Summary</th><th>Category</th><th>Received</th><th></th></tr></thead><tbody>
+    ${list.map(r => `<tr style="${r.is_read ? '' : 'background:#F5F3FF;'}">
+      <td><span class="pill ${r.is_read ? '' : 'pill-purple'}">${r.is_read ? 'Read' : 'Unread'}</span></td>
+      <td><strong>${esc(r.company_name || '—')}</strong><div style="font-size:12px;color:#64748B;">${esc(r.hr_name ? r.hr_name + ' · ' : '')}${esc(r.hr_email)}</div></td>
+      <td><div style="font-weight:${r.is_read ? '500' : '700'};">${esc((r.subject || '').slice(0, 52))}</div><div style="font-size:12px;color:#64748B;">${esc((r.summary || '').slice(0, 90))}</div></td>
+      <td>${catPill(r.category)}</td>
+      <td style="font-size:12px;color:#64748B;white-space:nowrap;">${esc((r.received_at || '').slice(0, 16).replace('T', ' '))}</td>
+      <td><button class="btn btn-sm btn-primary" onclick="openReply('${esc(r.id)}')">Open</button></td>
+    </tr>`).join('')}</tbody></table></div>`;
+}
+
+async function openReply(id) {
+  const r = await apiFetch(`/api/replies/${id}`);
+  OPEN_REPLY = r;
+  document.getElementById('rm-title').textContent = r.subject;
+  document.getElementById('rm-sub').textContent = `${r.company_name || 'Company'} · ${r.hr_name ? r.hr_name + ' <' + r.hr_email + '>' : r.hr_email} · Matched via ${r.matched_by}`;
+  document.getElementById('rm-cls').innerHTML = `${catPill(r.category)} <span style="margin-left:8px;">${esc(r.summary)}</span>`;
+  document.getElementById('rm-body').textContent = r.reply_body || '(Empty message body)';
+  document.getElementById('rm-orig-subj').textContent = r.original_subject || '(No original subject)';
+  document.getElementById('rm-orig-body').textContent = r.original_body || '';
+  document.getElementById('rm-gmail-link').href = r.gmail_url;
+  document.getElementById('rm-toggle-read').textContent = r.is_read ? 'Mark Unread' : 'Mark Read';
+  openModal('reply-modal');
+  await loadReplies();
+}
+
+async function toggleRead() {
+  if (!OPEN_REPLY) return;
+  const next = !OPEN_REPLY.is_read;
+  await apiFetch(`/api/replies/${OPEN_REPLY.id}/read`, { method: 'POST', json: { is_read: next } });
+  OPEN_REPLY.is_read = next;
+  document.getElementById('rm-toggle-read').textContent = next ? 'Mark Unread' : 'Mark Read';
+  toast(next ? 'Marked as Read' : 'Marked as Unread', 'success');
+  await loadReplies();
+}
+
+async function syncNow() {
+  const b = document.getElementById('sync-btn'); b.disabled = true; b.textContent = 'Syncing…';
+  try {
+    const res = await apiFetch('/api/replies/sync', { method: 'POST' });
+    if (res.ok) toast(`Sync complete: checked ${res.messages_checked}, found ${res.replies_found} new repl${res.replies_found===1?'y':'ies'}`, 'success');
+    else toast(res.error || 'Sync failed', 'error');
+    await loadReplies();
+  } catch (e) { toast(e.message, 'error'); }
+  finally { b.disabled = false; b.textContent = 'Sync Gmail Replies Now'; }
+}
+
+loadReplies();
+</script>
+{% endblock %}

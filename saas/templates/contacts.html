@@ -22,6 +22,7 @@
         <option value="Draft">Draft</option>
         <option value="Approved">Approved</option>
         <option value="Sent">Sent</option>
+        <option value="HR Replied">HR Replied</option>
         <option value="Failed">Failed</option>
       </select>
       <select id="c-company" class="hc-select" style="max-width:180px;" onchange="loadContacts()">
@@ -57,8 +58,10 @@
       </div>
       <div class="hc-grid-2">
         <div class="hc-field"><label class="hc-label">Job Role (optional)</label><input id="cm-role" class="hc-input" placeholder="SWE Intern"></div>
-        <div class="hc-field"><label class="hc-label">LinkedIn URL (optional)</label><input id="cm-li" class="hc-input" placeholder="https://linkedin.com/in/..."></div>
+        <div class="hc-field"><label class="hc-label">Company Website (optional)</label><input id="cm-web" class="hc-input" placeholder="https://company.com"></div>
       </div>
+      <div class="hc-field"><label class="hc-label">LinkedIn URL (optional)</label><input id="cm-li" class="hc-input" placeholder="https://linkedin.com/in/..."></div>
+      <div class="hc-field"><label class="hc-label">Job Description (optional — improves AI personalization)</label><textarea id="cm-jd" class="hc-textarea" style="min-height:80px;" placeholder="Paste key role requirements or tech stack…"></textarea></div>
       <div class="hc-field"><label class="hc-label">Assigned Resume PDF</label><select id="cm-resume" class="hc-select"><option value="">None (assign later)</option></select></div>
       <div class="hc-field"><label class="hc-label">Notes</label><textarea id="cm-notes" class="hc-textarea" style="min-height:70px;"></textarea></div>
       <div class="hc-row" style="justify-content:flex-end;margin-top:6px;">
@@ -134,7 +137,7 @@ async function loadContacts() {
 function openAddModal() {
   document.getElementById('cm-title').textContent = 'Add HR Contact';
   document.getElementById('cm-id').value = '';
-  ['cm-company','cm-email','cm-name','cm-desig','cm-role','cm-li','cm-notes'].forEach(id => document.getElementById(id).value = '');
+  ['cm-company','cm-email','cm-name','cm-desig','cm-role','cm-web','cm-li','cm-jd','cm-notes'].forEach(id => document.getElementById(id).value = '');
   document.getElementById('cm-resume').value = '';
   openModal('contact-modal');
 }
@@ -148,7 +151,9 @@ function editContact(id) {
   document.getElementById('cm-name').value = c.hr_name || '';
   document.getElementById('cm-desig').value = c.designation || '';
   document.getElementById('cm-role').value = c.job_role || '';
+  document.getElementById('cm-web').value = c.company_website || '';
   document.getElementById('cm-li').value = c.linkedin_url || '';
+  document.getElementById('cm-jd').value = c.job_description || '';
   document.getElementById('cm-notes').value = c.notes || '';
   document.getElementById('cm-resume').value = c.resume_id || '';
   openModal('contact-modal');
@@ -162,7 +167,9 @@ async function saveContact() {
     hr_name: document.getElementById('cm-name').value,
     designation: document.getElementById('cm-desig').value,
     job_role: document.getElementById('cm-role').value,
+    company_website: document.getElementById('cm-web').value,
     linkedin_url: document.getElementById('cm-li').value,
+    job_description: document.getElementById('cm-jd').value,
     notes: document.getElementById('cm-notes').value,
     resume_id: document.getElementById('cm-resume').value,
   };

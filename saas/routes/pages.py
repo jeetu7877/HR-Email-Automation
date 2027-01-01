@@ -14,9 +14,11 @@ from saas.db import tenant_session
 from saas.models import (
     EmailDraft,
     EmailSendHistory,
+    EmailSyncHistory,
     EmailTemplate,
     GmailConnection,
     HRContact,
+    HRReply,
     ResumeFile,
     Subscription,
     UserProfile,
@@ -41,6 +43,9 @@ def _base_context(request: Request, active_nav: str, page_title: str, user, sess
                 EmailSendHistory.user_id == user.id, EmailSendHistory.status == "Failed"
             )
         ).scalar() or 0
+        unread_replies = db.execute(
+            select(func.count(HRReply.id)).where(HRReply.user_id == user.id, HRReply.is_read.is_(False))
+        ).scalar() or 0
         effective_code = (
             "owner"
             if (settings.owner_email and user.email.lower() == settings.owner_email)
@@ -59,11 +64,16 @@ def _base_context(request: Request, active_nav: str, page_title: str, user, sess
                 "email": gmail.gmail_email if gmail else "",
                 "connected_at": gmail.connected_at if gmail else None,
                 "has_send_scope": bool(gmail and "https://www.googleapis.com/auth/gmail.send" in (gmail.scopes or "")),
+                "has_readonly_scope": bool(gmail and "https://www.googleapis.com/auth/gmail.readonly" in (gmail.scopes or "")),
+                "sync_enabled": bool(gmail and gmail.sync_enabled),
+                "last_synced_at": gmail.last_synced_at if gmail else None,
+                "last_sync_error": (gmail.last_sync_error if gmail else "") or "",
             },
             "plan": plan,
             "plans": PLANS,
             "user_settings": user_settings,
             "alert_count": failed_count,
+            "unread_replies": unread_replies,
             "google_oauth_enabled": settings.google_oauth_configured,
             "ai_enabled": bool(settings.gemini_api_key),
             "current_session_id": sess.id,
@@ -122,6 +132,10 @@ def dashboard_page(request: Request):
         ]
         pf_pct = int(sum(1 for _, ok in checks if ok) / len(checks) * 100)
         resumes_count = db.execute(select(func.count(ResumeFile.id)).where(ResumeFile.user_id == user.id)).scalar() or 0
+        total_replies = db.execute(select(func.count(HRReply.id)).where(HRReply.user_id == user.id)).scalar() or 0
+        unread_replies = db.execute(select(func.count(HRReply.id)).where(HRReply.user_id == user.id, HRReply.is_read.is_(False))).scalar() or 0
+        interviews = db.execute(select(func.count(HRReply.id)).where(HRReply.user_id == user.id, HRReply.category == "Interview Scheduled")).scalar() or 0
+        reply_rate = round((total_replies / sent) * 100, 1) if sent > 0 else 0.0
 
     return _render_app_page(
         request, "dashboard.html", "dashboard", "Dashboard",
@@ -130,6 +144,10 @@ def dashboard_page(request: Request):
                 "total": total, "sent": sent, "pending": pending, "failed": failed,
                 "approved": approved, "sent_today": sent_today, "success_rate": success_rate,
                 "resumes_count": resumes_count,
+                "total_replies": total_replies,
+                "unread_replies": unread_replies,
+                "interviews": interviews,
+                "reply_rate": reply_rate,
             },
             "recent": recent,
             "pf_checks": checks,
@@ -173,12 +191,39 @@ def analytics_page(request: Request):
     return _render_app_page(request, "analytics.html", "analytics", "Analytics")
 
 
+@router.get("/generator", response_class=HTMLResponse)
+def generator_page(request: Request):
+    return _render_app_page(request, "generator.html", "generator", "Personalized Email Generator")
+
+
+@router.get("/replies", response_class=HTMLResponse)
+def replies_page(request: Request):
+    return _render_app_page(request, "replies.html", "replies", "HR Replies")
+
+
 @router.get("/gmail", response_class=HTMLResponse)
 def gmail_page(request: Request, msg: str = "", error: str = ""):
     settings: Settings = request.app.state.settings
+    pair = resolve_authenticated_user(request)
+    if not pair:
+        return RedirectResponse(url="/login", status_code=302)
+    user, _ = pair
+    with tenant_session(request.app.state.session_factory, user.id) as db:
+        sync_runs = db.execute(
+            select(EmailSyncHistory)
+            .where(EmailSyncHistory.user_id == user.id)
+            .order_by(EmailSyncHistory.started_at.desc())
+            .limit(10)
+        ).scalars().all()
     return _render_app_page(
-        request, "gmail.html", "gmail", "Gmail Integration",
-        {"msg": msg, "error": error, "gmail_redirect_uri": settings.google_gmail_redirect_uri},
+        request, "gmail.html", "gmail", "Gmail Connection & Sync Settings",
+        {
+            "msg": msg,
+            "error": error,
+            "gmail_redirect_uri": settings.google_gmail_redirect_uri,
+            "sync_runs": sync_runs,
+            "sync_interval_minutes": max(1, settings.sync_interval_seconds // 60),
+        },
     )
 
 

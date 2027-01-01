@@ -592,8 +592,14 @@ def gmail_connect_callback(request: Request, code: str = "", state: str = "", er
                 )
             )
 
-    log_audit(request, "gmail.connected", user_id=user.id, resource="gmail_connections", details=gmail_email)
-    resp = RedirectResponse(url="/gmail?msg=Gmail+connected+successfully!", status_code=303)
+    log_audit(request, "gmail.connected", user_id=user.id, resource="gmail_connections", details=f"{gmail_email} scopes={granted_scopes}")
+    if "https://www.googleapis.com/auth/gmail.readonly" not in granted_scopes:
+        resp = RedirectResponse(
+            url="/gmail?msg=Gmail+connected+for+sending!+(Tip:+To+enable+HR+Reply+Tracking,+click+Reconnect+Gmail+and+also+check+'Read+your+email'.)",
+            status_code=303,
+        )
+    else:
+        resp = RedirectResponse(url="/gmail?msg=Gmail+connected+for+sending+and+HR+Reply+Tracking!", status_code=303)
     resp.delete_cookie("hc_gmail_nonce", path="/")
     return resp
 

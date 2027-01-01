@@ -11,22 +11,29 @@
   </div>
 </div>
 
+{% if stats.unread_replies > 0 %}
+<div class="hc-alert hc-alert-success hc-between" style="background:#ECFDF5;border-color:#A7F3D0;">
+  <div><strong>&#128276; {{ stats.unread_replies }} New HR Repl{{ 'y' if stats.unread_replies == 1 else 'ies' }} Received!</strong> Check what recruiters wrote and open the Gmail thread directly.</div>
+  <a href="/replies" class="btn btn-primary btn-sm">View HR Replies &rarr;</a>
+</div>
+{% endif %}
+
 <div class="hc-grid-4">
   <div class="hc-kpi">
     <div class="hc-kpi-icon" style="background:#EEF2FF;color:#5638F5;">&#128101;</div>
-    <div><div class="hc-kpi-val">{{ stats.total }}</div><div class="hc-kpi-label">Total HR Contacts</div><div class="hc-kpi-sub" style="color:#5638F5;">Limit: {{ plan.max_contacts }}</div></div>
+    <div><div class="hc-kpi-val">{{ stats.total }}</div><div class="hc-kpi-label">Total HR Contacts</div><div class="hc-kpi-sub" style="color:#5638F5;">{{ stats.pending }} pending</div></div>
   </div>
   <div class="hc-kpi">
     <div class="hc-kpi-icon" style="background:#EFF6FF;color:#2563EB;">&#9993;</div>
-    <div><div class="hc-kpi-val">{{ stats.sent }}</div><div class="hc-kpi-label">Emails Sent</div><div class="hc-kpi-sub" style="color:#16A36A;">{{ stats.sent_today }} today</div></div>
+    <div><div class="hc-kpi-val">{{ stats.sent }}</div><div class="hc-kpi-label">Total Emails Sent</div><div class="hc-kpi-sub" style="color:#16A36A;">{{ stats.sent_today }} today &bull; {{ stats.success_rate }}% ok</div></div>
   </div>
   <div class="hc-kpi">
-    <div class="hc-kpi-icon" style="background:#FFFBEB;color:#D97706;">&#9203;</div>
-    <div><div class="hc-kpi-val">{{ stats.pending }}</div><div class="hc-kpi-label">Emails Pending</div><div class="hc-kpi-sub" style="color:#D97706;">{{ stats.approved }} approved</div></div>
+    <div class="hc-kpi-icon" style="background:#ECFDF5;color:#16A36A;">&#128172;</div>
+    <div><div class="hc-kpi-val">{{ stats.total_replies }}</div><div class="hc-kpi-label">Replies Received</div><div class="hc-kpi-sub" style="color:{% if stats.unread_replies %}#DC2626{% else %}#64748B{% endif %};">{{ stats.unread_replies }} unread &bull; {{ stats.reply_rate }}% rate</div></div>
   </div>
   <div class="hc-kpi">
-    <div class="hc-kpi-icon" style="background:#FEF2F2;color:#DC2626;">&#9888;</div>
-    <div><div class="hc-kpi-val">{{ stats.failed }}</div><div class="hc-kpi-label">Failed Emails</div><div class="hc-kpi-sub" style="color:#64748B;">Success: {{ stats.success_rate }}%</div></div>
+    <div class="hc-kpi-icon" style="background:#FFFBEB;color:#D97706;">&#127919;</div>
+    <div><div class="hc-kpi-val">{{ stats.interviews }}</div><div class="hc-kpi-label">Interview Opportunities</div><div class="hc-kpi-sub" style="color:#64748B;">{{ stats.failed }} failed sends</div></div>
   </div>
 </div>
 

@@ -22,6 +22,10 @@
     <div class="hc-field"><label class="hc-label">LeetCode URL (https://)</label><input id="p-lc" class="hc-input" value="{{ profile.leetcode_url if profile else '' }}"></div>
   </div>
   <div class="hc-field" style="margin-top:12px;">
+    <label class="hc-label">Key Projects (one per line — used truthfully in personalized emails)</label>
+    <textarea id="p-projects" class="hc-textarea" style="min-height:95px;" placeholder="e.g. HR Connect AI — FastAPI + PostgreSQL multi-tenant outreach SaaS">{{ profile.projects if profile else '' }}</textarea>
+  </div>
+  <div class="hc-field" style="margin-top:12px;">
     <label class="hc-label">Email Signature</label>
     <textarea id="p-sig" class="hc-textarea" style="min-height:90px;">{{ profile.signature if profile else '' }}</textarea>
   </div>
@@ -46,6 +50,7 @@ async function saveProfile() {
         graduation_year: document.getElementById('p-year').value,
         cgpa: document.getElementById('p-cgpa').value,
         skills: document.getElementById('p-skills').value,
+        projects: document.getElementById('p-projects').value,
         linkedin_url: document.getElementById('p-li').value,
         github_url: document.getElementById('p-gh').value,
         leetcode_url: document.getElementById('p-lc').value,

@@ -1,7 +1,10 @@
-"""HR Connect AI — Multi-Tenant FastAPI SaaS Application Entry Point."""
+"""HR Connect AI — Multi-Tenant FastAPI SaaS Application Entry Point with Background Reply Sync."""
 
 from __future__ import annotations
 
+import logging
+import threading
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -13,11 +16,13 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from saas.config import load_settings
 from saas.crypto import SecretBox, SignedTokenCodec
 from saas.db import build_engine, init_database, make_session_factory
+from saas.reply_tracker import sync_all_connected_users
 from saas.routes import api as api_routes
 from saas.routes import auth as auth_routes
 from saas.routes import pages as page_routes
 
 SAAS_DIR = Path(__file__).resolve().parent
+logger = logging.getLogger(__name__)
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -36,16 +41,42 @@ def create_app(database_url_override: str | None = None) -> FastAPI:
     settings = load_settings()
     if database_url_override:
         from dataclasses import replace
-        settings = replace(settings, database_url=database_url_override)
+        settings = replace(settings, database_url=database_url_override, enable_background_sync=False)
 
-    app = FastAPI(title=settings.app_name, docs_url=None if settings.is_prod else "/docs", redoc_url=None)
     engine = build_engine(settings.database_url)
     init_database(engine)
+    session_factory = make_session_factory(engine)
+    secret_box = SecretBox(settings.token_encryption_key)
+    stop_event = threading.Event()
+
+    def _poll_loop() -> None:
+        # Initial gentle delay so server health check completes immediately
+        if stop_event.wait(25):
+            return
+        while not stop_event.is_set():
+            try:
+                sync_all_connected_users(settings, secret_box, session_factory)
+            except Exception as exc:
+                logger.warning("Background reply sync cycle error: %s", exc)
+            if stop_event.wait(settings.sync_interval_seconds):
+                break
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        worker = None
+        if settings.enable_background_sync:
+            worker = threading.Thread(target=_poll_loop, name="gmail-reply-sync", daemon=True)
+            worker.start()
+            logger.info("Background Gmail reply sync enabled (interval=%ds).", settings.sync_interval_seconds)
+        yield
+        stop_event.set()
+
+    app = FastAPI(title=settings.app_name, docs_url=None if settings.is_prod else "/docs", redoc_url=None, lifespan=lifespan)
 
     app.state.settings = settings
     app.state.engine = engine
-    app.state.session_factory = make_session_factory(engine)
-    app.state.secret_box = SecretBox(settings.token_encryption_key)
+    app.state.session_factory = session_factory
+    app.state.secret_box = secret_box
     app.state.token_codec = SignedTokenCodec(settings.secret_key)
     app.state.templates = Jinja2Templates(directory=str(SAAS_DIR / "templates"))
 

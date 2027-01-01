@@ -19,6 +19,7 @@ APP_TAGLINE = "Smart HR Outreach. Personalized Career Opportunities."
 
 GMAIL_SCOPES = [
     "https://www.googleapis.com/auth/gmail.send",
+    "https://www.googleapis.com/auth/gmail.readonly",
     "https://www.googleapis.com/auth/userinfo.email",
     "openid",
 ]
@@ -87,6 +88,9 @@ class Settings:
     smtp_from_name: str
     # Optional AI generation key (Gemini API)
     gemini_api_key: str
+    # Reply sync background polling
+    enable_background_sync: bool
+    sync_interval_seconds: int
     # Upload & rate limits
     max_resume_mb: int
     max_import_mb: int
@@ -165,6 +169,8 @@ def load_settings() -> Settings:
         smtp_from_email=(os.getenv("SMTP_FROM_EMAIL") or os.getenv("SMTP_USER") or "").strip(),
         smtp_from_name=os.getenv("SMTP_FROM_NAME", APP_NAME).strip() or APP_NAME,
         gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
+        enable_background_sync=_bool_env("ENABLE_BACKGROUND_SYNC", True),
+        sync_interval_seconds=_int_env("SYNC_INTERVAL_SECONDS", 300, 30, 86400),
         max_resume_mb=_int_env("MAX_RESUME_MB", 20, 1, 50),
         max_import_mb=_int_env("MAX_IMPORT_MB", 15, 1, 50),
         owner_email=os.getenv("OWNER_EMAIL", "").strip().lower(),

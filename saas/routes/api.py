@@ -23,17 +23,22 @@ from saas.email_utils import (
     body_to_safe_html,
     build_personalized_email_body,
     extract_contacts_from_upload,
+    extract_resume_excerpt,
     generate_ai_email_draft,
     send_via_gmail_api,
     validate_email_addr,
 )
 from saas.models import (
+    Company,
     EmailCampaign,
     EmailDraft,
     EmailSendHistory,
+    EmailSyncHistory,
     EmailTemplate,
     GmailConnection,
+    GmailThread,
     HRContact,
+    HRReply,
     ResumeFile,
     Subscription,
     User,
@@ -43,6 +48,7 @@ from saas.models import (
 )
 from saas.oauth import OAuthError, build_user_gmail_service
 from saas.plans import get_plan
+from saas.reply_tracker import sync_user_replies
 from saas.security import enforce_rate_limit, log_audit, require_user, verify_csrf
 from saas.storage import ResumeValidationError, read_resume_bytes, store_encrypted_resume
 
@@ -60,12 +66,14 @@ def _serialize_contact(c: HRContact, resume_map: dict[str, ResumeFile], sent_ema
         "designation": c.designation,
         "linkedin_url": c.linkedin_url,
         "company_website": c.company_website,
+        "company_domain": c.company_domain,
         "job_role": c.job_role,
+        "job_description": c.job_description,
         "notes": c.notes,
         "resume_id": c.resume_id,
         "resume_filename": res.filename if res else None,
         "resume_size": res.file_size if res else 0,
-        "status": "Sent" if already_sent else c.status,
+        "status": "HR Replied" if c.status == "HR Replied" else ("Sent" if already_sent else c.status),
         "already_sent": already_sent,
         "approved": bool(c.approved),
         "last_contacted_at": c.last_contacted_at.isoformat() if c.last_contacted_at else None,
@@ -102,7 +110,9 @@ class ContactIn(BaseModel):
     designation: str = ""
     linkedin_url: str = ""
     company_website: str = ""
+    company_domain: str = ""
     job_role: str = ""
+    job_description: str = ""
     notes: str = ""
     resume_id: Optional[str] = None
 
@@ -174,7 +184,9 @@ def create_contact(request: Request, payload: ContactIn):
             designation=payload.designation.strip()[:160],
             linkedin_url=payload.linkedin_url.strip()[:500],
             company_website=payload.company_website.strip()[:500],
+            company_domain=payload.company_domain.strip()[:200],
             job_role=payload.job_role.strip()[:200],
+            job_description=payload.job_description.strip()[:5000],
             notes=payload.notes.strip()[:2000],
             resume_id=resume_id,
         )
@@ -215,7 +227,9 @@ def update_contact(request: Request, contact_id: str, payload: ContactIn):
         c.designation = payload.designation.strip()[:160]
         c.linkedin_url = payload.linkedin_url.strip()[:500]
         c.company_website = payload.company_website.strip()[:500]
+        c.company_domain = payload.company_domain.strip()[:200]
         c.job_role = payload.job_role.strip()[:200]
+        c.job_description = payload.job_description.strip()[:5000]
         c.notes = payload.notes.strip()[:2000]
     return {"ok": True}
 
@@ -528,15 +542,190 @@ class AIGenerateIn(BaseModel):
 def ai_generate_draft(request: Request, payload: AIGenerateIn):
     user, _ = require_user(request)
     verify_csrf(request)
-    enforce_rate_limit(request, "ai_gen", 20, 60, user_key=user.id)
+    enforce_rate_limit(request, "ai_gen", 30, 60, user_key=user.id)
     settings: Settings = request.app.state.settings
+    box: SecretBox = request.app.state.secret_box
     with tenant_session(request.app.state.session_factory, user.id) as db:
         c = db.execute(select(HRContact).where(HRContact.id == payload.contact_id, HRContact.user_id == user.id)).scalar_one_or_none()
         if not c:
             raise HTTPException(status_code=404, detail="Contact not found.")
         profile = db.execute(select(UserProfile).where(UserProfile.user_id == user.id)).scalar_one_or_none()
-        subj, body, source = generate_ai_email_draft(settings, c.company_name, c.hr_name, c.job_role, profile, tone=payload.tone)
-    return {"ok": True, "subject": subj, "body": body, "source": source}
+        resume_excerpt = ""
+        if c.resume_id:
+            rf = db.execute(select(ResumeFile).where(ResumeFile.id == c.resume_id, ResumeFile.user_id == user.id)).scalar_one_or_none()
+            if rf and rf.encrypted_content:
+                try:
+                    resume_excerpt = extract_resume_excerpt(read_resume_bytes(box, rf))
+                except Exception:
+                    pass
+        subj, body, source = generate_ai_email_draft(
+            settings,
+            c.company_name,
+            c.hr_name,
+            c.job_role,
+            profile,
+            tone=payload.tone,
+            company_website=c.company_website,
+            job_description=c.job_description,
+            resume_excerpt=resume_excerpt,
+        )
+        # Save generated draft cleanly as Draft (NOT approved automatically!)
+        d = db.execute(select(EmailDraft).where(EmailDraft.user_id == user.id, EmailDraft.contact_id == c.id)).scalar_one_or_none()
+        safe_html = body_to_safe_html(body)
+        if d:
+            d.subject = subj[:300]
+            d.body = body
+            d.body_html = safe_html
+            d.personalization_status = "Generated"
+            d.generation_source = source
+            d.approved = False
+        else:
+            db.add(
+                EmailDraft(
+                    user_id=user.id,
+                    contact_id=c.id,
+                    subject=subj[:300],
+                    body=body,
+                    body_html=safe_html,
+                    resume_id=c.resume_id,
+                    personalization_status="Generated",
+                    generation_source=source,
+                    approved=False,
+                )
+            )
+        if c.status != "Sent":
+            c.approved = False
+            c.status = "Draft"
+    return {"ok": True, "subject": subj, "body": body, "source": source, "personalization_status": "Generated"}
+
+
+class BatchGenerateIn(BaseModel):
+    contact_ids: List[str] = []
+    tone: str = "professional"
+
+
+@router.get("/drafts")
+def list_personalized_drafts(request: Request):
+    """Return company-wise personalized preview table strictly for current user."""
+    user, _ = require_user(request)
+    with tenant_session(request.app.state.session_factory, user.id) as db:
+        contacts = db.execute(select(HRContact).where(HRContact.user_id == user.id).order_by(HRContact.created_at.desc())).scalars().all()
+        drafts = {d.contact_id: d for d in db.execute(select(EmailDraft).where(EmailDraft.user_id == user.id)).scalars().all()}
+        resumes = {r.id: r for r in db.execute(select(ResumeFile).where(ResumeFile.user_id == user.id)).scalars().all()}
+        sent_set = set(
+            db.execute(
+                select(EmailSendHistory.normalized_email).where(
+                    EmailSendHistory.user_id == user.id,
+                    EmailSendHistory.send_mode == "live",
+                    EmailSendHistory.status == "Sent",
+                )
+            ).scalars().all()
+        )
+        rows = []
+        for c in contacts:
+            d = drafts.get(c.id)
+            rf = resumes.get(c.resume_id) if c.resume_id else None
+            already_sent = c.normalized_email in sent_set
+            p_status = "Sent" if already_sent else ("Approved" if (d and d.approved) else (d.personalization_status if d else "Not Generated"))
+            rows.append({
+                "contact_id": c.id,
+                "company_name": c.company_name,
+                "hr_name": c.hr_name,
+                "hr_email": c.hr_email,
+                "job_role": c.job_role,
+                "company_website": c.company_website,
+                "subject": d.subject if d else "",
+                "personalization_status": p_status,
+                "generation_source": d.generation_source if d else "",
+                "approved": bool(d.approved if d else c.approved),
+                "already_sent": already_sent,
+                "resume_filename": rf.filename if rf else None,
+            })
+        return {"drafts": rows}
+
+
+@router.post("/drafts/generate-batch")
+def ai_generate_batch(request: Request, payload: BatchGenerateIn):
+    """Generate UNIQUE company-specific emails for selected or all unsent contacts (never auto-sends!)."""
+    user, _ = require_user(request)
+    verify_csrf(request)
+    enforce_rate_limit(request, "ai_batch", 10, 60, user_key=user.id)
+    settings: Settings = request.app.state.settings
+    box: SecretBox = request.app.state.secret_box
+
+    generated = 0
+    with tenant_session(request.app.state.session_factory, user.id) as db:
+        profile = db.execute(select(UserProfile).where(UserProfile.user_id == user.id)).scalar_one_or_none()
+        sent_set = set(
+            db.execute(
+                select(EmailSendHistory.normalized_email).where(
+                    EmailSendHistory.user_id == user.id,
+                    EmailSendHistory.send_mode == "live",
+                    EmailSendHistory.status == "Sent",
+                )
+            ).scalars().all()
+        )
+        if payload.contact_ids:
+            contacts = db.execute(
+                select(HRContact).where(HRContact.user_id == user.id, HRContact.id.in_(payload.contact_ids))
+            ).scalars().all()
+        else:
+            contacts = db.execute(select(HRContact).where(HRContact.user_id == user.id)).scalars().all()
+
+        resume_excerpt_cache: dict[str, str] = {}
+        for c in contacts:
+            if c.normalized_email in sent_set or c.status == "Sent":
+                continue
+            excerpt = ""
+            if c.resume_id:
+                if c.resume_id not in resume_excerpt_cache:
+                    rf = db.execute(select(ResumeFile).where(ResumeFile.id == c.resume_id, ResumeFile.user_id == user.id)).scalar_one_or_none()
+                    try:
+                        resume_excerpt_cache[c.resume_id] = extract_resume_excerpt(read_resume_bytes(box, rf)) if (rf and rf.encrypted_content) else ""
+                    except Exception:
+                        resume_excerpt_cache[c.resume_id] = ""
+                excerpt = resume_excerpt_cache[c.resume_id]
+
+            subj, body, source = generate_ai_email_draft(
+                settings,
+                c.company_name,
+                c.hr_name,
+                c.job_role,
+                profile,
+                tone=payload.tone,
+                company_website=c.company_website,
+                job_description=c.job_description,
+                resume_excerpt=excerpt,
+            )
+            safe_html = body_to_safe_html(body)
+            d = db.execute(select(EmailDraft).where(EmailDraft.user_id == user.id, EmailDraft.contact_id == c.id)).scalar_one_or_none()
+            if d:
+                d.subject = subj[:300]
+                d.body = body
+                d.body_html = safe_html
+                d.resume_id = c.resume_id
+                d.personalization_status = "Generated"
+                d.generation_source = source
+                d.approved = False
+            else:
+                db.add(
+                    EmailDraft(
+                        user_id=user.id,
+                        contact_id=c.id,
+                        subject=subj[:300],
+                        body=body,
+                        body_html=safe_html,
+                        resume_id=c.resume_id,
+                        personalization_status="Generated",
+                        generation_source=source,
+                        approved=False,
+                    )
+                )
+            c.approved = False
+            c.status = "Draft"
+            generated += 1
+    log_audit(request, "drafts.generated_batch", user_id=user.id, resource="email_drafts", details=f"generated={generated}")
+    return {"ok": True, "generated": generated}
 
 
 @router.get("/drafts/{contact_id}")
@@ -852,29 +1041,49 @@ def send_batch(request: Request, payload: SendBatchIn):
             now = datetime.datetime.now(datetime.timezone.utc)
             try:
                 with db.begin_nested():
-                    db.add(
-                        EmailSendHistory(
-                            user_id=user.id,
-                            contact_id=c.id,
-                            campaign_id=camp.id,
-                            company_name=c.company_name,
-                            recipient_email=c.hr_email,
-                            normalized_email=c.normalized_email,
-                            sender_gmail=gmail_conn.gmail_email,
-                            subject=subj,
-                            body=body,
-                            body_html=bhtml,
-                            resume_filename=resume.filename,
-                            resume_id=resume.id,
-                            send_mode="live",
-                            status="Sent" if out.success else "Failed",
-                            gmail_message_id=out.message_id,
-                            error_message=out.error_message,
-                            attempts=out.attempts,
-                            sent_at=now,
-                        )
+                    hist_row = EmailSendHistory(
+                        user_id=user.id,
+                        contact_id=c.id,
+                        campaign_id=camp.id,
+                        company_name=c.company_name,
+                        recipient_email=c.hr_email,
+                        normalized_email=c.normalized_email,
+                        sender_gmail=gmail_conn.gmail_email,
+                        subject=subj,
+                        body=body,
+                        body_html=bhtml,
+                        resume_filename=resume.filename,
+                        resume_id=resume.id,
+                        send_mode="live",
+                        status="Sent" if out.success else "Failed",
+                        gmail_message_id=out.message_id,
+                        gmail_thread_id=out.thread_id,
+                        rfc_message_id=out.rfc_message_id,
+                        error_message=out.error_message,
+                        attempts=out.attempts,
+                        sent_at=now,
                     )
+                    db.add(hist_row)
                     db.flush()
+                    if out.success and out.thread_id:
+                        existing_th = db.execute(
+                            select(GmailThread).where(
+                                GmailThread.user_id == user.id,
+                                GmailThread.gmail_thread_id == out.thread_id,
+                            )
+                        ).scalar_one_or_none()
+                        if not existing_th:
+                            db.add(
+                                GmailThread(
+                                    user_id=user.id,
+                                    contact_id=c.id,
+                                    sent_history_id=hist_row.id,
+                                    gmail_thread_id=out.thread_id,
+                                    subject=subj[:300],
+                                    last_message_at=now,
+                                )
+                            )
+                            db.flush()
             except IntegrityError:
                 skipped_count += 1
                 results.append({"contact_id": c.id, "email": c.hr_email, "status": "Blocked", "reason": "Duplicate prevented by DB unique constraint"})
@@ -934,12 +1143,157 @@ def list_history(request: Request, q: str = "", status_filter: str = ""):
                     "status": r.status,
                     "send_mode": r.send_mode,
                     "gmail_message_id": r.gmail_message_id,
+                    "gmail_thread_id": r.gmail_thread_id,
                     "error_message": r.error_message,
                     "sent_at": r.sent_at.isoformat() if r.sent_at else None,
                 }
                 for r in rows
             ]
         }
+
+
+# -------------------- HR REPLIES & GMAIL SYNC --------------------
+@router.get("/replies")
+def list_replies(request: Request, filter: str = "All", q: str = ""):
+    user, _ = require_user(request)
+    with tenant_session(request.app.state.session_factory, user.id) as db:
+        stmt = select(HRReply).where(HRReply.user_id == user.id).order_by(HRReply.received_at.desc()).limit(300)
+        if filter == "Unread":
+            stmt = stmt.where(HRReply.is_read.is_(False))
+        elif filter in ("Interested", "Interview Scheduled", "Resume Requested", "Rejected", "Other"):
+            stmt = stmt.where(HRReply.category == filter)
+        rows = db.execute(stmt).scalars().all()
+        if q.strip():
+            ql = q.strip().lower()
+            rows = [r for r in rows if ql in r.company_name.lower() or ql in r.hr_email.lower() or ql in r.subject.lower() or ql in r.reply_body.lower()]
+        conn = db.execute(select(GmailConnection).where(GmailConnection.user_id == user.id)).scalar_one_or_none()
+        unread_total = db.execute(select(func.count(HRReply.id)).where(HRReply.user_id == user.id, HRReply.is_read.is_(False))).scalar() or 0
+        return {
+            "replies": [
+                {
+                    "id": r.id,
+                    "contact_id": r.contact_id,
+                    "company_name": r.company_name,
+                    "hr_name": r.hr_name,
+                    "hr_email": r.hr_email,
+                    "subject": r.subject,
+                    "category": r.category,
+                    "summary": r.summary,
+                    "is_read": r.is_read,
+                    "matched_by": r.matched_by,
+                    "gmail_thread_id": r.gmail_thread_id,
+                    "gmail_url": f"https://mail.google.com/mail/u/0/#inbox/{r.gmail_thread_id}" if r.gmail_thread_id else "https://mail.google.com/",
+                    "received_at": r.received_at.isoformat() if r.received_at else None,
+                }
+                for r in rows
+            ],
+            "unread_total": unread_total,
+            "last_synced_at": conn.last_synced_at.isoformat() if (conn and conn.last_synced_at) else None,
+            "last_sync_error": (conn.last_sync_error if conn else "") or "",
+        }
+
+
+@router.get("/replies/{reply_id}")
+def get_reply_detail(request: Request, reply_id: str):
+    """Fetch complete HR reply + original sent email and mark unread reply as Read."""
+    user, _ = require_user(request)
+    with tenant_session(request.app.state.session_factory, user.id) as db:
+        r = db.execute(select(HRReply).where(HRReply.id == reply_id, HRReply.user_id == user.id)).scalar_one_or_none()
+        if not r:
+            raise HTTPException(status_code=404, detail="Reply not found.")
+        if not r.is_read:
+            r.is_read = True
+        return {
+            "id": r.id,
+            "company_name": r.company_name,
+            "hr_name": r.hr_name,
+            "hr_email": r.hr_email,
+            "subject": r.subject,
+            "reply_body": r.reply_body,
+            "original_subject": r.original_subject,
+            "original_body": r.original_body,
+            "category": r.category,
+            "summary": r.summary,
+            "matched_by": r.matched_by,
+            "is_read": r.is_read,
+            "gmail_thread_id": r.gmail_thread_id,
+            "gmail_url": f"https://mail.google.com/mail/u/0/#inbox/{r.gmail_thread_id}" if r.gmail_thread_id else "https://mail.google.com/",
+            "received_at": r.received_at.isoformat() if r.received_at else None,
+        }
+
+
+class ReplyReadIn(BaseModel):
+    is_read: bool
+
+
+@router.post("/replies/{reply_id}/read")
+def set_reply_read(request: Request, reply_id: str, payload: ReplyReadIn):
+    user, _ = require_user(request)
+    verify_csrf(request)
+    with tenant_session(request.app.state.session_factory, user.id) as db:
+        r = db.execute(select(HRReply).where(HRReply.id == reply_id, HRReply.user_id == user.id)).scalar_one_or_none()
+        if not r:
+            raise HTTPException(status_code=404, detail="Reply not found.")
+        r.is_read = payload.is_read
+    return {"ok": True, "is_read": r.is_read}
+
+
+@router.post("/replies/sync")
+def trigger_reply_sync(request: Request):
+    user, _ = require_user(request)
+    verify_csrf(request)
+    enforce_rate_limit(request, "reply_sync", 6, 60, user_key=user.id)
+    res = sync_user_replies(
+        request.app.state.settings,
+        request.app.state.secret_box,
+        request.app.state.session_factory,
+        user.id,
+        sync_type="manual",
+    )
+    return res
+
+
+@router.get("/sync/history")
+def list_sync_history(request: Request):
+    user, _ = require_user(request)
+    with tenant_session(request.app.state.session_factory, user.id) as db:
+        runs = db.execute(
+            select(EmailSyncHistory).where(EmailSyncHistory.user_id == user.id).order_by(EmailSyncHistory.started_at.desc()).limit(25)
+        ).scalars().all()
+        conn = db.execute(select(GmailConnection).where(GmailConnection.user_id == user.id)).scalar_one_or_none()
+        return {
+            "last_synced_at": conn.last_synced_at.isoformat() if (conn and conn.last_synced_at) else None,
+            "last_sync_error": (conn.last_sync_error if conn else "") or "",
+            "sync_enabled": bool(conn.sync_enabled) if conn else False,
+            "runs": [
+                {
+                    "id": x.id,
+                    "sync_type": x.sync_type,
+                    "status": x.status,
+                    "messages_checked": x.messages_checked,
+                    "replies_found": x.replies_found,
+                    "error_message": x.error_message,
+                    "started_at": x.started_at.isoformat() if x.started_at else None,
+                }
+                for x in runs
+            ],
+        }
+
+
+class SyncSettingsIn(BaseModel):
+    sync_enabled: bool
+
+
+@router.post("/gmail/sync-settings")
+def update_sync_settings(request: Request, payload: SyncSettingsIn):
+    user, _ = require_user(request)
+    verify_csrf(request)
+    with tenant_session(request.app.state.session_factory, user.id) as db:
+        conn = db.execute(select(GmailConnection).where(GmailConnection.user_id == user.id)).scalar_one_or_none()
+        if not conn:
+            raise HTTPException(status_code=404, detail="Gmail not connected.")
+        conn.sync_enabled = payload.sync_enabled
+    return {"ok": True, "sync_enabled": payload.sync_enabled}
 
 
 @router.get("/analytics")
@@ -979,6 +1333,7 @@ class ProfileIn(BaseModel):
     graduation_year: str = ""
     cgpa: str = ""
     skills: str = ""
+    projects: str = ""
     linkedin_url: str = ""
     github_url: str = ""
     leetcode_url: str = ""
@@ -994,7 +1349,7 @@ def save_profile(request: Request, payload: ProfileIn):
         if not p:
             p = UserProfile(user_id=user.id)
             db.add(p)
-        for field in ("full_name", "phone", "institution", "degree", "branch", "graduation_year", "cgpa", "skills", "linkedin_url", "github_url", "leetcode_url", "signature"):
+        for field in ("full_name", "phone", "institution", "degree", "branch", "graduation_year", "cgpa", "skills", "projects", "linkedin_url", "github_url", "leetcode_url", "signature"):
             setattr(p, field, getattr(payload, field).strip())
     return {"ok": True}
 

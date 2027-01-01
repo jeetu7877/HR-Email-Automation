@@ -126,6 +126,36 @@ def build_personalized_email_body(
     return "\n".join(lines).strip()
 
 
+def extract_resume_excerpt(pdf_bytes: Optional[bytes], max_chars: int = 2400) -> str:
+    """Extract clean text excerpt from the user's actual PDF resume for truthful AI grounding."""
+    if not pdf_bytes:
+        return ""
+    try:
+        from pypdf import PdfReader
+
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        raw = "\n".join((p.extract_text() or "") for p in reader.pages[:4])
+        cleaned = re.sub(r"\s+", " ", raw).strip()
+        return cleaned[:max_chars]
+    except Exception:
+        return ""
+
+
+def _pick_relevant_items(raw_items: str, context_text: str, limit: int = 4) -> List[str]:
+    """Select verified skills/projects matching company/role/JD keywords (never invents items)."""
+    items = [p.strip() for p in re.split(r"[\n,;]+", raw_items or "") if p.strip()]
+    if not items:
+        return []
+    ctx = (context_text or "").lower()
+    scored = []
+    for idx, it in enumerate(items):
+        tokens = [t for t in re.findall(r"[a-z0-9+#.]{2,}", it.lower()) if len(t) >= 2]
+        hits = sum(1 for t in tokens if t in ctx)
+        scored.append((-hits, idx, it))
+    scored.sort()
+    return [it for _, _, it in scored[:limit]]
+
+
 def generate_ai_email_draft(
     settings: Settings,
     company_name: str,
@@ -133,43 +163,114 @@ def generate_ai_email_draft(
     job_role: str,
     profile: Optional[UserProfile],
     tone: str = "professional",
+    company_website: str = "",
+    job_description: str = "",
+    resume_excerpt: str = "",
 ) -> Tuple[str, str, str]:
-    """Generate a personalized email (uses Gemini API if GEMINI_API_KEY is configured, else smart deterministic draft)."""
+    """Generate a UNIQUE, company-specific, truthful English subject + body.
+
+    Strictly grounded in user-supplied company details, job description, profile, projects,
+    and actual PDF resume text — NEVER invents experience, company facts, or HR names.
+    """
+    comp = (company_name or "Company").strip()
     role = (job_role or "Software Engineering Internship").strip()
     name = (profile.full_name if profile else "") or "Candidate"
     inst = (profile.institution if profile else "") or ""
-    default_subject = f"Application for {role} – {name}" + (f" | {inst}" if inst else "")
-
-    if not settings.gemini_api_key:
-        body = build_personalized_email_body(company_name, profile, hr_name=hr_name, job_role=role)
-        return default_subject, body, "smart_template"
-
     skills = (profile.skills if profile else "") or ""
+    projects = (profile.projects if profile else "") or ""
     degree = f"{profile.degree} {profile.branch}".strip() if profile else ""
-    prompt = (
-        f"Write a concise, genuine, truthful {tone} internship/job outreach email (under 170 words) to "
-        f"{hr_name or company_name + ' Hiring Team'} at {company_name} for the role '{role}'. "
-        f"Sender details (use ONLY these facts — NEVER invent experience, projects, or metrics):\n"
-        f"- Name: {name}\n- Institution: {inst}\n- Program: {degree}\n- Skills: {skills}\n"
-        f"- LinkedIn: {profile.linkedin_url if profile else ''}\n"
-        f"- GitHub: {profile.github_url if profile else ''}\n"
-        f"- LeetCode: {profile.leetcode_url if profile else ''}\n"
-        f"Return plain email body only (no markdown fences, no subject line)."
-    )
-    try:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={settings.gemini_api_key}"
-        with httpx.Client(timeout=20.0) as client:
-            resp = client.post(url, json={"contents": [{"parts": [{"text": prompt}]}]})
-        if resp.status_code == 200:
-            data = resp.json()
-            text_out = data["candidates"][0]["content"]["parts"][0]["text"].strip()
-            if text_out:
-                return default_subject, text_out, "gemini_ai"
-    except Exception:
-        pass
 
-    body = build_personalized_email_body(company_name, profile, hr_name=hr_name, job_role=role)
-    return default_subject, body, "smart_template_fallback"
+    if settings.gemini_api_key:
+        prompt = (
+            f"You are writing ONE unique, natural, human-sounding, concise ({tone}, 110–160 words) English outreach email "
+            f"from a candidate applying to {comp} for the role '{role}'.\n"
+            f"VERIFIED COMPANY / ROLE INFO (use ONLY these — NEVER invent company facts, funding, products, or openings):\n"
+            f"- Company: {comp}\n- HR Name: {hr_name or '(unknown — address Hiring Team)'}\n"
+            f"- Website: {company_website or 'not provided'}\n"
+            f"- Job Role: {role}\n"
+            f"- Job Description: {job_description[:1200] if job_description else 'not provided'}\n\n"
+            f"VERIFIED CANDIDATE INFO (use ONLY facts present here — NEVER claim unmentioned experience or skills):\n"
+            f"- Name: {name}\n- Institution: {inst}\n- Program: {degree}\n"
+            f"- Skills: {skills}\n- Projects: {projects}\n"
+            f"- Resume excerpt: {resume_excerpt[:1400]}\n"
+            f"- LinkedIn: {profile.linkedin_url if profile else ''}\n"
+            f"- GitHub: {profile.github_url if profile else ''}\n"
+            f"- LeetCode: {profile.leetcode_url if profile else ''}\n\n"
+            "Return STRICT JSON ONLY (no markdown fences): {\"subject\": \"unique company-specific subject\", \"body\": \"plain email body\"}"
+        )
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={settings.gemini_api_key}"
+            with httpx.Client(timeout=20.0) as client:
+                resp = client.post(url, json={"contents": [{"parts": [{"text": prompt}]}]})
+            if resp.status_code == 200:
+                import json
+                raw_txt = resp.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+                raw_txt = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_txt, flags=re.IGNORECASE | re.DOTALL).strip()
+                parsed = json.loads(raw_txt)
+                subj_out = str(parsed.get("subject", "")).strip()[:240]
+                body_out = str(parsed.get("body", "")).strip()
+                if subj_out and body_out:
+                    return subj_out, body_out, "gemini_ai"
+        except Exception:
+            pass
+
+    # Intelligent deterministic company-specific generator (unique per company, zero hallucination)
+    context_text = f"{comp} {role} {job_description} {company_website}"
+    matched_skills = _pick_relevant_items(skills, context_text, limit=4)
+    matched_projects = _pick_relevant_items(projects, context_text, limit=2)
+    h_seed = sum(ord(ch) for ch in comp.lower()) % 3
+
+    subj_templates = [
+        f"{role} Application – {comp} | {name}",
+        f"Interest in {role} at {comp} — {name}" + (f" ({inst})" if inst else ""),
+        f"{name} | Applying for {role} at {comp}",
+    ]
+    subject = subj_templates[h_seed][:240]
+
+    greeting = f"Dear {hr_name.strip()}," if hr_name.strip() else f"Dear {comp} Hiring Team,"
+    openers = [
+        f"I hope you are doing well. I am reaching out to express my interest in {role} opportunities at {comp}.",
+        f"I am writing to apply for the {role} role at {comp}, where my technical foundation aligns closely with building reliable software.",
+        f"Thank you for taking a moment to read my note. I would love to be considered for {role} opportunities with the engineering team at {comp}.",
+    ]
+    lines = [greeting, "", openers[h_seed]]
+    if company_website.strip():
+        lines.append(f"I reviewed {company_website.strip()} and am keen to contribute to {comp}'s work.")
+    if inst or degree:
+        edu = f"{degree} at {inst}".strip() if (degree and inst) else (degree or f"student at {inst}")
+        lines.append(f"\nI am currently pursuing {edu}.")
+    if matched_skills:
+        lines.append(f"Relevant skills I bring include {', '.join(matched_skills)}.")
+    if matched_projects:
+        lines.append(f"Hands-on project work includes: {'; '.join(matched_projects)}.")
+    if job_description.strip():
+        jd_hint = re.sub(r"\s+", " ", job_description.strip())[:140]
+        lines.append(f"Based on the shared role details (\"{jd_hint}…\"), I have attached my resume highlighting the most relevant background.")
+    else:
+        lines.append("\nI have attached my resume for your review and would be glad to connect at your convenience.")
+
+    links = []
+    if profile and profile.linkedin_url:
+        links.append(f"LinkedIn: {profile.linkedin_url}")
+    if profile and profile.github_url:
+        links.append(f"GitHub: {profile.github_url}")
+    if profile and profile.leetcode_url:
+        links.append(f"LeetCode: {profile.leetcode_url}")
+    if links:
+        lines.append("\n" + "\n".join(links))
+
+    lines.append("")
+    if profile and profile.signature and profile.signature.strip():
+        lines.append(profile.signature.strip())
+    else:
+        lines.append("Best regards,")
+        lines.append(name)
+        if inst:
+            lines.append(inst)
+        if profile and profile.phone:
+            lines.append(f"Phone: {profile.phone}")
+
+    return subject, "\n".join(lines).strip(), "smart_personalized"
 
 
 def body_to_safe_html(body: str) -> str:
@@ -187,6 +288,8 @@ def body_to_safe_html(body: str) -> str:
 class SendOutcome:
     success: bool
     message_id: str = ""
+    thread_id: str = ""
+    rfc_message_id: str = ""
     error_message: str = ""
     attempts: int = 1
     quota_exceeded: bool = False
@@ -252,7 +355,30 @@ def send_via_gmail_api(
         attempts = attempt + 1
         try:
             res = gmail_service.users().messages().send(userId="me", body=payload).execute()
-            return SendOutcome(success=True, message_id=str(res.get("id", "")), attempts=attempts)
+            msg_id = str(res.get("id", ""))
+            thread_id = str(res.get("threadId", ""))
+            rfc_mid = ""
+            if msg_id:
+                try:
+                    meta = (
+                        gmail_service.users()
+                        .messages()
+                        .get(userId="me", id=msg_id, format="metadata", metadataHeaders=["Message-ID", "Message-Id"])
+                        .execute()
+                    )
+                    for h in (meta.get("payload") or {}).get("headers") or []:
+                        if str(h.get("name", "")).lower() == "message-id":
+                            rfc_mid = str(h.get("value", "")).strip()
+                            break
+                except Exception:
+                    pass
+            return SendOutcome(
+                success=True,
+                message_id=msg_id,
+                thread_id=thread_id,
+                rfc_message_id=rfc_mid,
+                attempts=attempts,
+            )
         except HttpError as exc:
             status_code = getattr(exc.resp, "status", 0)
             msg = str(exc)

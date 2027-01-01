@@ -16,7 +16,15 @@ DECLARE
         'email_templates',
         'subscriptions',
         'user_sessions',
-        'verification_tokens'
+        'verification_tokens',
+        'email_verification_tokens',
+        'password_reset_tokens',
+        'user_usage',
+        'companies',
+        'gmail_threads',
+        'hr_replies',
+        'reply_classifications',
+        'email_sync_history'
     ];
 BEGIN
     FOREACH tbl IN ARRAY tables LOOP

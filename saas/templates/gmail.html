@@ -2,10 +2,12 @@
 {% block content %}
 <div class="hc-page-head">
   <div>
-    <h1 class="hc-page-title">Gmail Integration</h1>
-    <p class="hc-page-sub">Connect your personal Gmail via Google OAuth 2.0. Tokens are Fernet-encrypted and isolated strictly to your account.</p>
+    <h1 class="hc-page-title">Gmail Connection &amp; Sync Settings</h1>
+    <p class="hc-page-sub">Connect your personal Gmail via Google OAuth 2.0 for individual sending and automatic HR reply tracking.</p>
   </div>
-  <span class="pill {% if gmail.connected %}pill-green{% else %}pill-amber{% endif %}">{% if gmail.connected %}Connected{% else %}Not Connected{% endif %}</span>
+  <span class="pill {% if gmail.connected and gmail.has_send_scope and gmail.has_readonly_scope %}pill-green{% elif gmail.connected %}pill-amber{% else %}pill-red{% endif %}">
+    {% if gmail.connected and gmail.has_send_scope and gmail.has_readonly_scope %}Send + Reply Sync Active{% elif gmail.connected %}Partial Permissions{% else %}Not Connected{% endif %}
+  </span>
 </div>
 
 {% if error %}<div class="hc-alert hc-alert-error">{{ error }}</div>{% endif %}
@@ -15,22 +17,41 @@
   {% if gmail.connected %}
     {% if not gmail.has_send_scope %}
     <div class="hc-alert hc-alert-error" style="margin-bottom:14px;">
-      <strong>Action Required — Missing Send Permission!</strong><br>
-      Your Gmail is linked (<code>{{ gmail.email }}</code>), but Google did <strong>NOT</strong> grant the <strong>"Send email on your behalf"</strong> permission.<br>
-      Click <strong>Reconnect Gmail</strong> below and make sure to <strong>CHECK the checkbox</strong> next to <em>"Send email on your behalf"</em> on Google's screen.
+      <strong>Missing Send Permission!</strong> Click <strong>Reconnect Gmail</strong> and CHECK <em>"Send email on your behalf"</em>.
     </div>
     {% endif %}
-    <h3 style="margin:0 0 6px 0;">Connected Gmail Account</h3>
-    <div style="font-size:16px;font-weight:700;margin-bottom:6px;">{{ gmail.email }}</div>
-    <p style="font-size:13px;color:#475569;margin:0 0 16px 0;">Your refresh token is encrypted at rest and never shared with any other user. Least-privilege scopes only (<code>gmail.send</code>, <code>userinfo.email</code>, <code>openid</code>).</p>
+    {% if not gmail.has_readonly_scope %}
+    <div class="hc-alert hc-alert-warn" style="margin-bottom:14px;">
+      <strong>Reply Tracking Needs Read Permission!</strong> Click <strong>Reconnect Gmail</strong> and CHECK <em>"View your email messages and settings"</em> alongside <em>"Send email"</em> to automatically detect HR replies.
+    </div>
+    {% endif %}
+    <div class="hc-between" style="margin-bottom:12px;">
+      <div>
+        <h3 style="margin:0 0 4px 0;">Connected Gmail Account</h3>
+        <div style="font-size:16px;font-weight:700;">{{ gmail.email }}</div>
+      </div>
+      <div class="hc-row">
+        <span class="pill {% if gmail.has_send_scope %}pill-green{% else %}pill-red{% endif %}">{{ '✓' if gmail.has_send_scope else '✗' }} Send Email</span>
+        <span class="pill {% if gmail.has_readonly_scope %}pill-green{% else %}pill-amber{% endif %}">{{ '✓' if gmail.has_readonly_scope else '!' }} Read Replies</span>
+      </div>
+    </div>
+    <p style="font-size:13px;color:#475569;margin:0 0 16px 0;">
+      Tokens are Fernet-encrypted at rest and never shared between users. Auto-sync checks every <strong>{{ sync_interval_minutes }} min</strong> in the background.
+    </p>
     <div class="hc-row">
-      <a href="/integrations/gmail/connect?email={{ gmail.email | urlencode }}" class="btn {% if not gmail.has_send_scope %}btn-primary{% endif %}">Reconnect Gmail</a>
-      <button class="btn btn-danger" onclick="disconnectGmail()">Disconnect &amp; Revoke Token</button>
+      <a href="/integrations/gmail/connect?email={{ gmail.email | urlencode }}" class="btn {% if not gmail.has_send_scope or not gmail.has_readonly_scope %}btn-primary{% endif %}">Reconnect Gmail</a>
+      <button id="g-sync-btn" class="btn btn-teal" onclick="syncRepliesNow()" {% if not gmail.has_readonly_scope %}disabled{% endif %}>Sync Replies Now</button>
+      <button class="btn" onclick="toggleSync({{ 'false' if gmail.sync_enabled else 'true' }})">{{ 'Pause Auto-Sync' if gmail.sync_enabled else 'Enable Auto-Sync' }}</button>
+      <button class="btn btn-danger" onclick="disconnectGmail()">Disconnect &amp; Revoke</button>
+    </div>
+    <div style="margin-top:14px;font-size:12.5px;color:#475569;">
+      <strong>Last Sync:</strong> {{ gmail.last_synced_at.strftime('%d %b %Y, %H:%M UTC') if gmail.last_synced_at else 'Never synced yet' }}
+      {% if gmail.last_sync_error %}<div style="color:#DC2626;margin-top:4px;"><strong>Last Error:</strong> {{ gmail.last_sync_error }}</div>{% endif %}
     </div>
   {% else %}
     <h3 style="margin:0 0 6px 0;">Connect Your Personal Gmail</h3>
     <p style="font-size:13.5px;color:#475569;line-height:1.6;margin:0 0 16px 0;">
-      Each user connects their own Gmail account. When you send campaigns, emails are dispatched strictly from your Gmail — never from the platform owner's account.
+      Grant both <strong>Send email</strong> and <strong>Read email</strong> permissions on Google's consent screen to send personalized outreach and automatically detect HR replies.
     </p>
     {% if google_oauth_enabled %}
       <form method="get" action="/integrations/gmail/connect" class="hc-row" style="align-items:flex-end;">
@@ -40,22 +61,37 @@
         </div>
         <button type="submit" class="btn btn-primary" style="height:40px;">Connect Gmail with Google &rarr;</button>
       </form>
-      <p style="font-size:12px;color:#64748B;margin:10px 0 0 0;">
-        Clicking Connect opens Google's official consent screen for the Gmail address you entered (no password ever stored).
-      </p>
     {% else %}
       <div class="hc-alert hc-alert-info">
-        <strong>Admin One-Time Setup Required:</strong> Before users can enter their Gmail and connect via Google OAuth, add these 2 environment variables in <strong>Render &rarr; Environment</strong>:
-        <ul style="margin:8px 0 8px 18px;padding:0;line-height:1.7;">
-          <li><code>GOOGLE_CLIENT_ID</code></li>
-          <li><code>GOOGLE_CLIENT_SECRET</code></li>
-        </ul>
-        Authorized Redirect URI (Web Application OAuth client in Google Cloud Console):<br>
+        <strong>Admin One-Time Setup Required:</strong> Add <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code> in Render &rarr; Environment with redirect URI:<br>
         <code>{{ gmail_redirect_uri }}</code>
       </div>
     {% endif %}
   {% endif %}
 </div>
+
+{% if sync_runs %}
+<div class="hc-card">
+  <h3 style="margin:0 0 12px 0;font-size:16px;">Recent Synchronization History</h3>
+  <div class="hc-table-wrap">
+    <table class="hc-table">
+      <thead><tr><th>Type</th><th>Status</th><th>Checked</th><th>Replies Found</th><th>Time (UTC)</th><th>Error</th></tr></thead>
+      <tbody>
+        {% for x in sync_runs %}
+        <tr>
+          <td>{{ x.sync_type }}</td>
+          <td><span class="pill {% if x.status=='success' %}pill-green{% else %}pill-red{% endif %}">{{ x.status }}</span></td>
+          <td>{{ x.messages_checked }}</td>
+          <td>{{ x.replies_found }}</td>
+          <td style="font-size:12px;color:#64748B;">{{ x.started_at.strftime('%d %b %Y, %H:%M') if x.started_at else '' }}</td>
+          <td style="font-size:12px;color:#B91C1C;">{{ x.error_message or '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
 {% endblock %}
 
 {% block scripts %}
@@ -63,6 +99,18 @@
 async function disconnectGmail() {
   if (!confirm('Disconnect your Gmail and revoke the stored OAuth token?')) return;
   try { await apiFetch('/api/gmail/disconnect', { method: 'POST' }); location.reload(); }
+  catch (e) { toast(e.message, 'error'); }
+}
+async function syncRepliesNow() {
+  const b = document.getElementById('g-sync-btn'); b.disabled = true; b.textContent = 'Syncing…';
+  try {
+    const r = await apiFetch('/api/replies/sync', { method: 'POST' });
+    toast(r.ok ? `Checked ${r.messages_checked} msgs, found ${r.replies_found} new replies` : (r.error || 'Sync failed'), r.ok ? 'success' : 'error');
+    setTimeout(() => location.reload(), 800);
+  } catch (e) { toast(e.message, 'error'); b.disabled = false; b.textContent = 'Sync Replies Now'; }
+}
+async function toggleSync(enabled) {
+  try { await apiFetch('/api/gmail/sync-settings', { method: 'POST', json: { sync_enabled: enabled } }); location.reload(); }
   catch (e) { toast(e.message, 'error'); }
 }
 </script>

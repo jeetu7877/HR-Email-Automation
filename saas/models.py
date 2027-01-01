@@ -60,6 +60,7 @@ class UserProfile(Base):
     graduation_year: Mapped[str] = mapped_column(String(20), nullable=False, default="")
     cgpa: Mapped[str] = mapped_column(String(20), nullable=False, default="")
     skills: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    projects: Mapped[str] = mapped_column(Text, nullable=False, default="")
     linkedin_url: Mapped[str] = mapped_column(String(500), nullable=False, default="")
     github_url: Mapped[str] = mapped_column(String(500), nullable=False, default="")
     leetcode_url: Mapped[str] = mapped_column(String(500), nullable=False, default="")
@@ -134,6 +135,10 @@ class GmailConnection(Base):
     scopes: Mapped[str] = mapped_column(Text, nullable=False, default="")
     token_expiry: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    sync_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    last_history_id: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    last_synced_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_sync_error: Mapped[str] = mapped_column(Text, nullable=False, default="")
     connected_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     updated_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 
@@ -171,7 +176,9 @@ class HRContact(Base):
     designation: Mapped[str] = mapped_column(String(160), nullable=False, default="")
     linkedin_url: Mapped[str] = mapped_column(String(500), nullable=False, default="")
     company_website: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    company_domain: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     job_role: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    job_description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
     resume_id: Mapped[str | None] = mapped_column(ForeignKey("resume_files.id", ondelete="SET NULL"), nullable=True)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="Pending")  # Pending | Draft | Approved | Sending | Sent | Failed | Opted Out
@@ -207,6 +214,9 @@ class EmailDraft(Base):
     body: Mapped[str] = mapped_column(Text, nullable=False)
     body_html: Mapped[str] = mapped_column(Text, nullable=False, default="")
     resume_id: Mapped[str | None] = mapped_column(ForeignKey("resume_files.id", ondelete="SET NULL"), nullable=True)
+    personalization_status: Mapped[str] = mapped_column(String(30), nullable=False, default="Draft")  # Draft | Generated | Edited | Approved
+    generation_source: Mapped[str] = mapped_column(String(40), nullable=False, default="manual")
+    personalization_notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
     approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     approved_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
@@ -252,6 +262,8 @@ class EmailSendHistory(Base):
     send_mode: Mapped[str] = mapped_column(String(20), nullable=False, default="live")  # live | test
     status: Mapped[str] = mapped_column(String(24), nullable=False)  # Sent | Failed | Blocked
     gmail_message_id: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    gmail_thread_id: Mapped[str] = mapped_column(String(160), nullable=False, default="", index=True)
+    rfc_message_id: Mapped[str] = mapped_column(String(320), nullable=False, default="")
     error_message: Mapped[str] = mapped_column(Text, nullable=False, default="")
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     sent_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
@@ -312,3 +324,88 @@ class UserUsage(Base):
     emails_sent: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     ai_generations: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     updated_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class Company(Base):
+    __tablename__ = "companies"
+    __table_args__ = (UniqueConstraint("user_id", "normalized_name", name="uq_companies_user_name"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    normalized_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    website: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    domain: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class GmailThread(Base):
+    __tablename__ = "gmail_threads"
+    __table_args__ = (UniqueConstraint("user_id", "gmail_thread_id", name="uq_gmail_threads_user_tid"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    contact_id: Mapped[str | None] = mapped_column(ForeignKey("hr_contacts.id", ondelete="SET NULL"), nullable=True, index=True)
+    company_id: Mapped[str | None] = mapped_column(ForeignKey("companies.id", ondelete="SET NULL"), nullable=True)
+    sent_history_id: Mapped[str | None] = mapped_column(ForeignKey("email_send_history.id", ondelete="SET NULL"), nullable=True)
+    gmail_thread_id: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
+    subject: Mapped[str] = mapped_column(String(300), nullable=False, default="")
+    last_message_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class HRReply(Base):
+    __tablename__ = "hr_replies"
+    __table_args__ = (
+        UniqueConstraint("user_id", "gmail_message_id", name="uq_hr_replies_user_msgid"),
+        Index("ix_hr_replies_user_read_cat", "user_id", "is_read", "category"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    contact_id: Mapped[str | None] = mapped_column(ForeignKey("hr_contacts.id", ondelete="SET NULL"), nullable=True, index=True)
+    sent_history_id: Mapped[str | None] = mapped_column(ForeignKey("email_send_history.id", ondelete="SET NULL"), nullable=True)
+    company_name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    hr_name: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    hr_email: Mapped[str] = mapped_column(String(320), nullable=False, index=True)
+    gmail_message_id: Mapped[str] = mapped_column(String(160), nullable=False)
+    gmail_thread_id: Mapped[str] = mapped_column(String(160), nullable=False, default="", index=True)
+    in_reply_to: Mapped[str] = mapped_column(String(320), nullable=False, default="")
+    references_header: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    subject: Mapped[str] = mapped_column(String(350), nullable=False, default="")
+    reply_body: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    original_subject: Mapped[str] = mapped_column(String(350), nullable=False, default="")
+    original_body: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    category: Mapped[str] = mapped_column(String(40), nullable=False, default="Other")  # Interested | Interview Scheduled | Resume Requested | Rejected | Other
+    summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    matched_by: Mapped[str] = mapped_column(String(30), nullable=False, default="sender_email")  # thread_id | in_reply_to | references | sender_email
+    is_read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    received_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class ReplyClassification(Base):
+    __tablename__ = "reply_classifications"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    reply_id: Mapped[str] = mapped_column(ForeignKey("hr_replies.id", ondelete="CASCADE"), nullable=False, index=True)
+    category: Mapped[str] = mapped_column(String(40), nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    source: Mapped[str] = mapped_column(String(40), nullable=False, default="rule_based")  # gemini_ai | rule_based
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class EmailSyncHistory(Base):
+    __tablename__ = "email_sync_history"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    sync_type: Mapped[str] = mapped_column(String(20), nullable=False, default="manual")  # manual | background
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="success")  # success | error | skipped
+    messages_checked: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    replies_found: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error_message: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    started_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    finished_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

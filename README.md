@@ -29,8 +29,14 @@ Anyone can register an independent account, connect **their own Gmail**, manage 
 | `GOOGLE_CLIENT_SECRET` | Google Cloud OAuth 2.0 **Web Application** Client Secret |
 | `SMTP_HOST` / `SMTP_PORT` | Dedicated platform SMTP (`smtp.gmail.com` / `587`) |
 | `SMTP_USER` / `SMTP_APP_PASSWORD` | Platform Gmail address + App Password for verification/reset emails |
-| `GEMINI_API_KEY` | *(Optional)* Gemini API key for AI-generated drafts |
-| `OWNER_EMAIL` | *(Optional)* Owner account email assigned `owner` plan on Google Sign-In |
+| `GEMINI_API_KEY` | *(Optional)* Gemini API key for company-wise AI email generation & HR reply classification |
+| `ENABLE_BACKGROUND_SYNC` | *(Optional)* `true` to poll connected Gmail inboxes for HR replies |
+| `SYNC_INTERVAL_SECONDS` | *(Optional)* Background reply polling interval (default `300`) |
+| `OWNER_EMAIL` | *(Optional)* Owner account email assigned unlimited `owner` plan |
+
+### New Features
+- **HR Email Reply Tracking (`/replies`):** Syncs real incoming replies via Gmail API (`gmail.readonly` + `gmail.send`), matches by `threadId` → `In-Reply-To` → `References` → sender email, updates contact status to `HR Replied`, classifies replies (`Interested`, `Interview Scheduled`, `Resume Requested`, `Rejected`, `Other`) with short summary, auto-marks Read on open, deduplicates permanently (`UNIQUE (user_id, gmail_message_id)`), records sync history, and polls continuously in the background (persisted in PostgreSQL across restarts). Never fabricates replies or auto-replies.
+- **Company-Wise Personalized Email Generator (`/generator`):** Uses company name, website, job role, job description, user skills, projects, and real PDF resume text to generate unique English subject + body per HR contact with preview table, editing, regeneration, manual approval gate, and `threadId` / `Message-ID` persistence on send.
 
 ### Google Cloud Console Redirect URIs (Web Application Client)
 Add BOTH authorized redirect URIs:

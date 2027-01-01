@@ -31,6 +31,11 @@ RLS_TABLES = (
     "email_verification_tokens",
     "password_reset_tokens",
     "user_usage",
+    "companies",
+    "gmail_threads",
+    "hr_replies",
+    "reply_classifications",
+    "email_sync_history",
 )
 
 # Permanent database-level duplicate-send unique partial index (PostgreSQL & SQLite!)
@@ -59,20 +64,41 @@ def build_engine(database_url: str) -> Engine:
     return engine
 
 
+def _add_column_if_missing(conn, dialect: str, table: str, column: str, pg_type: str, sqlite_type: str) -> None:
+    if dialect == "postgresql":
+        conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {pg_type}"))
+    else:
+        cols = {row[1] for row in conn.execute(text(f"PRAGMA table_info({table})")).fetchall()}
+        if column not in cols:
+            conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {sqlite_type}"))
+
+
 def init_database(engine: Engine) -> None:
     """Create tables, safe additive column migrations, duplicate-send index, seed plans, and RLS policies."""
     Base.metadata.create_all(bind=engine)
+    dialect = engine.dialect.name
     with engine.begin() as conn:
         # Safe additive migrations for existing deployed databases (preserves all records!)
-        if engine.dialect.name == "postgresql":
-            conn.execute(text("ALTER TABLE hr_contacts ADD COLUMN IF NOT EXISTS designation VARCHAR(160) NOT NULL DEFAULT ''"))
-            conn.execute(text("ALTER TABLE hr_contacts ADD COLUMN IF NOT EXISTS linkedin_url VARCHAR(500) NOT NULL DEFAULT ''"))
-        else:
-            cols = {row[1] for row in conn.execute(text("PRAGMA table_info(hr_contacts)")).fetchall()}
-            if "designation" not in cols:
-                conn.execute(text("ALTER TABLE hr_contacts ADD COLUMN designation VARCHAR(160) NOT NULL DEFAULT ''"))
-            if "linkedin_url" not in cols:
-                conn.execute(text("ALTER TABLE hr_contacts ADD COLUMN linkedin_url VARCHAR(500) NOT NULL DEFAULT ''"))
+        migrations = [
+            ("hr_contacts", "designation", "VARCHAR(160) NOT NULL DEFAULT ''", "VARCHAR(160) NOT NULL DEFAULT ''"),
+            ("hr_contacts", "linkedin_url", "VARCHAR(500) NOT NULL DEFAULT ''", "VARCHAR(500) NOT NULL DEFAULT ''"),
+            ("hr_contacts", "company_domain", "VARCHAR(200) NOT NULL DEFAULT ''", "VARCHAR(200) NOT NULL DEFAULT ''"),
+            ("hr_contacts", "job_description", "TEXT NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''"),
+            ("user_profiles", "projects", "TEXT NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''"),
+            ("gmail_connections", "sync_enabled", "BOOLEAN NOT NULL DEFAULT TRUE", "INTEGER NOT NULL DEFAULT 1"),
+            ("gmail_connections", "last_history_id", "VARCHAR(64) NOT NULL DEFAULT ''", "VARCHAR(64) NOT NULL DEFAULT ''"),
+            ("gmail_connections", "last_synced_at", "TIMESTAMPTZ", "DATETIME"),
+            ("gmail_connections", "last_sync_error", "TEXT NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''"),
+            ("email_send_history", "gmail_thread_id", "VARCHAR(160) NOT NULL DEFAULT ''", "VARCHAR(160) NOT NULL DEFAULT ''"),
+            ("email_send_history", "rfc_message_id", "VARCHAR(320) NOT NULL DEFAULT ''", "VARCHAR(320) NOT NULL DEFAULT ''"),
+            ("email_drafts", "personalization_status", "VARCHAR(30) NOT NULL DEFAULT 'Draft'", "VARCHAR(30) NOT NULL DEFAULT 'Draft'"),
+            ("email_drafts", "generation_source", "VARCHAR(40) NOT NULL DEFAULT 'manual'", "VARCHAR(40) NOT NULL DEFAULT 'manual'"),
+            ("email_drafts", "personalization_notes", "TEXT NOT NULL DEFAULT ''", "TEXT NOT NULL DEFAULT ''"),
+        ]
+        for tbl, col, pg_t, sq_t in migrations:
+            _add_column_if_missing(conn, dialect, tbl, col, pg_t, sq_t)
+
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_send_history_thread_id ON email_send_history (gmail_thread_id)"))
 
         conn.execute(text(UNIQUE_SENT_INDEX_SQL))
         # Seed subscription_plans idempotently

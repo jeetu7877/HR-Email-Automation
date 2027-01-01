@@ -25,12 +25,12 @@
         <a href="/dashboard" class="hc-nav-link {% if active_nav=='dashboard' %}active{% endif %}">Dashboard</a>
         <a href="/contacts" class="hc-nav-link {% if active_nav=='contacts' %}active{% endif %}">Contacts</a>
         <a href="/resumes" class="hc-nav-link {% if active_nav=='resumes' %}active{% endif %}">Resumes</a>
+        <a href="/generator" class="hc-nav-link {% if active_nav=='generator' %}active{% endif %}">AI Generator</a>
         <a href="/composer" class="hc-nav-link {% if active_nav=='composer' %}active{% endif %}">Composer</a>
-        <a href="/preview" class="hc-nav-link {% if active_nav=='preview' %}active{% endif %}">Preview</a>
         <a href="/send-center" class="hc-nav-link {% if active_nav=='send_center' %}active{% endif %}">Send Center</a>
-        <a href="/sent-emails" class="hc-nav-link {% if active_nav=='sent_emails' %}active{% endif %}">Sent Emails</a>
+        <a href="/sent-emails" class="hc-nav-link {% if active_nav=='sent_emails' %}active{% endif %}">Sent</a>
+        <a href="/replies" class="hc-nav-link {% if active_nav=='replies' %}active{% endif %}">Replies{% if unread_replies %} <span class="pill pill-red" style="padding:1px 6px;font-size:10px;margin-left:3px;">{{ unread_replies }}</span>{% endif %}</a>
         <a href="/analytics" class="hc-nav-link {% if active_nav=='analytics' %}active{% endif %}">Analytics</a>
-        <a href="/gmail" class="hc-nav-link {% if active_nav=='gmail' %}active{% endif %}">Gmail</a>
       </nav>
 
       <div class="hc-nav-right">
@@ -54,10 +54,12 @@
     <a href="/dashboard" class="hc-drawer-link {% if active_nav=='dashboard' %}active{% endif %}">Dashboard</a>
     <a href="/contacts" class="hc-drawer-link {% if active_nav=='contacts' %}active{% endif %}">HR Contacts</a>
     <a href="/resumes" class="hc-drawer-link {% if active_nav=='resumes' %}active{% endif %}">Resume Manager</a>
+    <a href="/generator" class="hc-drawer-link {% if active_nav=='generator' %}active{% endif %}">Personalized Email Generator</a>
     <a href="/composer" class="hc-drawer-link {% if active_nav=='composer' %}active{% endif %}">Email Composer</a>
     <a href="/preview" class="hc-drawer-link {% if active_nav=='preview' %}active{% endif %}">Email Preview</a>
     <a href="/send-center" class="hc-drawer-link {% if active_nav=='send_center' %}active{% endif %}">Send Center</a>
     <a href="/sent-emails" class="hc-drawer-link {% if active_nav=='sent_emails' %}active{% endif %}">Sent Emails</a>
+    <a href="/replies" class="hc-drawer-link {% if active_nav=='replies' %}active{% endif %}">HR Replies{% if unread_replies %} <span class="pill pill-red" style="padding:1px 7px;font-size:11px;margin-left:auto;">{{ unread_replies }}</span>{% endif %}</a>
     <a href="/analytics" class="hc-drawer-link {% if active_nav=='analytics' %}active{% endif %}">Analytics</a>
     <a href="/gmail" class="hc-drawer-link {% if active_nav=='gmail' %}active{% endif %}">Gmail Integration</a>
     <a href="/profile" class="hc-drawer-link {% if active_nav=='profile' %}active{% endif %}">Profile Settings</a>

@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="hc-page-head">
+  <div>
+    <h1 class="hc-page-title">Personalized Email Generator</h1>
+    <p class="hc-page-sub">Generate a unique, company-specific English email grounded strictly in your profile, projects, and resume PDF.</p>
+  </div>
+  <span class="pill pill-purple">{{ 'Gemini AI Active' if ai_enabled else 'Smart Company Engine' }}</span>
+</div>
+
+<div class="hc-card">
+  <div class="hc-between" style="margin-bottom:14px;">
+    <div class="hc-row">
+      <select id="gen-tone" class="hc-select" style="max-width:170px;">
+        <option value="professional">Professional</option>
+        <option value="concise">Concise &amp; Direct</option>
+        <option value="warm">Warm &amp; Enthusiastic</option>
+      </select>
+      <button id="gen-sel-btn" class="btn" onclick="genBatch(true)">Generate Selected</button>
+      <button id="gen-all-btn" class="btn btn-primary" onclick="genBatch(false)">Generate Unique Emails for All Unsent</button>
+    </div>
+    <a href="/send-center" class="btn btn-teal">Go to Send Center &rarr;</a>
+  </div>
+  <div id="gen-table-wrap"><div class="hc-empty">Loading…</div></div>
+</div>
+
+<div id="gen-modal" class="hc-modal-bg">
+  <div class="hc-modal" style="max-width:680px;">
+    <div class="hc-between" style="margin-bottom:12px;">
+      <div>
+        <h3 id="gm-company" style="margin:0;"></h3>
+        <div id="gm-email" style="font-size:12.5px;color:#64748B;"></div>
+      </div>
+      <button class="btn btn-sm" onclick="closeModal('gen-modal')">&times;</button>
+    </div>
+    <div class="hc-stack" style="gap:10px;">
+      <div class="hc-field"><label class="hc-label">Subject</label><input id="gm-subject" class="hc-input"></div>
+      <div class="hc-field"><label class="hc-label">Email Body</label><textarea id="gm-body" class="hc-textarea" style="min-height:240px;"></textarea></div>
+      <div id="gm-resume-note" style="font-size:12.5px;color:#475569;"></div>
+      <div class="hc-row" style="justify-content:space-between;">
+        <button class="btn" onclick="regenOne()">Regenerate</button>
+        <div class="hc-row">
+          <button class="btn" onclick="saveOne(false)">Save Edit</button>
+          <button id="gm-approve-btn" class="btn btn-primary" onclick="saveOne(true)">Approve Email</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let ROWS = [];
+let CUR_CID = null;
+let CUR_RES_ID = null;
+
+async function loadTable() {
+  const d = await apiFetch('/api/drafts');
+  ROWS = d.drafts || [];
+  const wrap = document.getElementById('gen-table-wrap');
+  if (!ROWS.length) { wrap.innerHTML = '<div class="hc-empty">Add HR contacts first to generate personalized emails.</div>'; return; }
+  wrap.innerHTML = `<div class="hc-table-wrap"><table class="hc-table"><thead><tr><th><input type="checkbox" onchange="document.querySelectorAll('.g-chk:not(:disabled)').forEach(x=>x.checked=this.checked)"></th><th>Company</th><th>HR Email</th><th>Subject</th><th>Personalization Status</th><th>Action</th></tr></thead><tbody>
+    ${ROWS.map(r => {
+      const pCls = r.personalization_status === 'Approved' || r.personalization_status === 'Sent' ? 'pill-green' : r.personalization_status === 'Generated' ? 'pill-purple' : 'pill-amber';
+      return `<tr>
+        <td><input type="checkbox" class="g-chk" value="${esc(r.contact_id)}" ${r.already_sent?'disabled':''}></td>
+        <td><strong>${esc(r.company_name)}</strong>${r.job_role ? `<div style="font-size:11.5px;color:#64748B;">${esc(r.job_role)}</div>` : ''}</td>
+        <td>${esc(r.hr_email)}</td>
+        <td style="max-width:260px;">${r.subject ? esc(r.subject.slice(0,55)) : '<span style="color:#94A3B8;">Not generated yet</span>'}</td>
+        <td><span class="pill ${pCls}">${esc(r.personalization_status)}</span></td>
+        <td><button class="btn btn-sm" onclick="openPreview('${esc(r.contact_id)}')">Preview</button></td>
+      </tr>`;
+    }).join('')}</tbody></table></div>`;
+}
+
+async function genBatch(selectedOnly) {
+  const ids = selectedOnly ? [...document.querySelectorAll('.g-chk:checked')].map(x => x.value) : [];
+  if (selectedOnly && !ids.length) return toast('Select at least one unsent contact first', 'error');
+  const b1 = document.getElementById('gen-sel-btn'), b2 = document.getElementById('gen-all-btn');
+  b1.disabled = true; b2.disabled = true;
+  try {
+    toast('Generating unique company-specific emails…', 'info');
+    const r = await apiFetch('/api/drafts/generate-batch', { method: 'POST', json: { contact_ids: ids, tone: document.getElementById('gen-tone').value } });
+    toast(`Generated ${r.generated} unique personalized email(s)! Review & approve before sending.`, 'success');
+    await loadTable();
+  } catch (e) { toast(e.message, 'error'); }
+  finally { b1.disabled = false; b2.disabled = false; }
+}
+
+async function openPreview(cid) {
+  CUR_CID = cid;
+  const d = await apiFetch(`/api/drafts/${cid}`);
+  CUR_RES_ID = d.resume ? d.resume.id : null;
+  document.getElementById('gm-company').textContent = d.contact.company_name;
+  document.getElementById('gm-email').textContent = d.contact.hr_email;
+  document.getElementById('gm-subject').value = d.subject;
+  document.getElementById('gm-body').value = d.body;
+  document.getElementById('gm-resume-note').innerHTML = d.resume
+    ? `&#128206; Attached Resume: <strong>${esc(d.resume.filename)}</strong>`
+    : '<span style="color:#DC2626;font-weight:600;">No PDF resume assigned — assign one on HR Contacts before approving.</span>';
+  document.getElementById('gm-approve-btn').disabled = !d.resume;
+  openModal('gen-modal');
+}
+
+async function regenOne() {
+  if (!CUR_CID) return;
+  try {
+    const r = await apiFetch('/api/drafts/generate', { method: 'POST', json: { contact_id: CUR_CID, tone: document.getElementById('gen-tone').value } });
+    document.getElementById('gm-subject').value = r.subject;
+    document.getElementById('gm-body').value = r.body;
+    toast(`Regenerated (${r.source})`, 'success');
+    await loadTable();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function saveOne(approve) {
+  if (!CUR_CID) return;
+  try {
+    await apiFetch('/api/drafts', {
+      method: 'POST',
+      json: { contact_id: CUR_CID, subject: document.getElementById('gm-subject').value, body: document.getElementById('gm-body').value, resume_id: CUR_RES_ID, approve }
+    });
+    toast(approve ? 'Approved for sending!' : 'Edits saved!', 'success');
+    closeModal('gen-modal');
+    await loadTable();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+loadTable();
+</script>
+{% endblock %}
