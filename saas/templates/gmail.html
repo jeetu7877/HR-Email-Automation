@@ -26,10 +26,24 @@
       Each user connects their own Gmail account. When you send campaigns, emails are dispatched strictly from your Gmail — never from the platform owner's account.
     </p>
     {% if google_oauth_enabled %}
-      <a href="/integrations/gmail/connect" class="btn btn-primary">Connect Gmail (Google OAuth 2.0)</a>
+      <form method="get" action="/integrations/gmail/connect" class="hc-row" style="align-items:flex-end;">
+        <div class="hc-field" style="flex:1;min-width:240px;max-width:360px;">
+          <label class="hc-label" for="gmail_hint">Your Gmail Address</label>
+          <input id="gmail_hint" name="email" type="email" class="hc-input" value="{{ user.email }}" placeholder="you@gmail.com" required>
+        </div>
+        <button type="submit" class="btn btn-primary" style="height:40px;">Connect Gmail with Google &rarr;</button>
+      </form>
+      <p style="font-size:12px;color:#64748B;margin:10px 0 0 0;">
+        Clicking Connect opens Google's official consent screen for the Gmail address you entered (no password ever stored).
+      </p>
     {% else %}
       <div class="hc-alert hc-alert-info">
-        Google Web OAuth is not configured on this server yet. The admin needs to set <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code> in Render with authorized redirect URI:<br>
+        <strong>Admin One-Time Setup Required:</strong> Before users can enter their Gmail and connect via Google OAuth, add these 2 environment variables in <strong>Render &rarr; Environment</strong>:
+        <ul style="margin:8px 0 8px 18px;padding:0;line-height:1.7;">
+          <li><code>GOOGLE_CLIENT_ID</code></li>
+          <li><code>GOOGLE_CLIENT_SECRET</code></li>
+        </ul>
+        Authorized Redirect URI (Web Application OAuth client in Google Cloud Console):<br>
         <code>{{ gmail_redirect_uri }}</code>
       </div>
     {% endif %}

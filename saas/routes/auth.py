@@ -501,7 +501,7 @@ def google_login_callback(request: Request, code: str = "", state: str = "", err
 
 # -------------------- PER-USER CONNECT GMAIL (WEB OAUTH 2.0) --------------------
 @router.get("/integrations/gmail/connect")
-def gmail_connect_start(request: Request):
+def gmail_connect_start(request: Request, email: str = Query("")):
     pair = resolve_authenticated_user(request)
     if not pair:
         return RedirectResponse(url="/login", status_code=302)
@@ -513,9 +513,10 @@ def gmail_connect_start(request: Request):
             url="/gmail?error=Google+Web+OAuth+is+not+configured+on+this+server+yet.",
             status_code=303,
         )
+    ok_hint, norm_hint, _ = validate_email_addr(email)
     nonce = generate_token(16)
     state = codec.sign({"purpose": "gmail_connect", "user_id": user.id, "nonce": nonce})
-    url = build_gmail_connect_url(settings, state)
+    url = build_gmail_connect_url(settings, state, login_hint=norm_hint if ok_hint else "")
     resp = RedirectResponse(url=url, status_code=302)
     resp.set_cookie("hc_gmail_nonce", nonce, httponly=True, secure=settings.cookie_secure, samesite="lax", max_age=600, path="/")
     return resp

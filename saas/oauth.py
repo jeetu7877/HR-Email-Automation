@@ -32,6 +32,7 @@ def build_google_auth_url(
     state: str,
     prompt: str = "select_account",
     offline: bool = False,
+    login_hint: str = "",
 ) -> str:
     if not settings.google_oauth_configured:
         raise OAuthError(
@@ -48,6 +49,8 @@ def build_google_auth_url(
     }
     if offline:
         params["access_type"] = "offline"
+    if login_hint.strip():
+        params["login_hint"] = login_hint.strip()
     return f"{GOOGLE_AUTH_URL}?{urlencode(params)}"
 
 
@@ -62,7 +65,7 @@ def build_login_auth_url(settings: Settings, state: str) -> str:
     )
 
 
-def build_gmail_connect_url(settings: Settings, state: str) -> str:
+def build_gmail_connect_url(settings: Settings, state: str, login_hint: str = "") -> str:
     return build_google_auth_url(
         settings=settings,
         redirect_uri=settings.google_gmail_redirect_uri,
@@ -70,6 +73,7 @@ def build_gmail_connect_url(settings: Settings, state: str) -> str:
         state=state,
         prompt="consent select_account",
         offline=True,
+        login_hint=login_hint,
     )
 
 
