@@ -1,0 +1,54 @@
+services:
+  - type: web
+    name: hr-connect-ai
+    runtime: python
+    plan: free
+    region: singapore
+    branch: main
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    startCommand: streamlit run app.py --server.port $PORT --server.address 0.0.0.0 --server.headless true --browser.gatherUsageStats false
+    healthCheckPath: /_stcore/health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: SENDER_NAME
+        value: Jeetu Yadav
+      - key: SENDER_INSTITUTION
+        value: NIT Jalandhar
+      - key: DEFAULT_SUBJECT
+        value: "Application for Software Engineering Internship – Jeetu Yadav | NIT Jalandhar"
+      - key: LINKEDIN_URL
+        sync: false
+      - key: GITHUB_URL
+        sync: false
+      - key: LEETCODE_URL
+        sync: false
+      - key: TEST_EMAIL_ADDRESS
+        sync: false
+      - key: GMAIL_CREDENTIALS_JSON
+        sync: false
+      - key: GMAIL_TOKEN_JSON
+        sync: false
+      - key: DAILY_SEND_LIMIT
+        value: "30"
+      - key: BATCH_SEND_LIMIT
+        value: "10"
+      - key: SEND_DELAY_SECONDS
+        value: "8"
+      - key: MAX_SEND_RETRIES
+        value: "2"
+      - key: DATABASE_PATH
+        value: database/emails.db
+      - key: CONTACTS_DIR
+        value: contacts
+      - key: RESUMES_DIR
+        value: resumes
+      - key: DEFAULT_RESUME_FILENAME
+        value: Jeetu_Yadav_Resume.pdf
+    # For persistent SQLite + uploaded PDFs on a paid Render plan, attach a disk:
+    # disk:
+    #   name: hr-connect-data
+    #   mountPath: /var/data
+    #   sizeGB: 1
+    # And set DATABASE_PATH=/var/data/emails.db, CONTACTS_DIR=/var/data/contacts, RESUMES_DIR=/var/data/resumes

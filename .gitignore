@@ -1,0 +1,36 @@
+# Secrets & local OAuth files (NEVER commit these)
+.env
+.env.*
+!.env.example
+credentials.json
+token.json
+client_secret*.json
+*.pem
+*.key
+
+# Local runtime data (NEVER commit personal DBs, resumes, or HR contact lists)
+database/*.db
+database/*.db-journal
+database/*.db-wal
+database/*.db-shm
+resumes/*.pdf
+resumes/**/*.pdf
+contacts/hr_contacts.csv
+contacts/*.xlsx
+contacts/*.xls
+contacts/*.pdf
+!contacts/sample_template.csv
+*.log
+
+# Python & IDE
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.streamlit/secrets.toml
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
