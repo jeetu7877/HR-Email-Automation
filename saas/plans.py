@@ -45,13 +45,13 @@ PLANS: Dict[str, PlanLimits] = {
     "owner": PlanLimits(
         code="owner",
         name="Owner (Unlimited)",
-        max_contacts=50000,
-        daily_email_limit=500,
-        max_resumes=200,
-        max_templates=100,
+        max_contacts=999999,
+        daily_email_limit=999999,
+        max_resumes=999999,
+        max_templates=999999,
         advanced_analytics=True,
-        ai_generation_daily=1000,
-        price_label="Internal",
+        ai_generation_daily=999999,
+        price_label="Unlimited",
     ),
 }
 

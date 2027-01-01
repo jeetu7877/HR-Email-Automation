@@ -74,9 +74,12 @@ def _serialize_contact(c: HRContact, resume_map: dict[str, ResumeFile], sent_ema
     }
 
 
-def _get_user_plan_and_usage(db, user: User) -> tuple[Any, dict]:
+def _get_user_plan_and_usage(db, user: User, settings: Settings | None = None) -> tuple[Any, dict]:
     sub = db.execute(select(Subscription).where(Subscription.user_id == user.id)).scalar_one_or_none()
-    plan = get_plan(sub.plan_code if sub else user.plan)
+    if settings and settings.owner_email and user.email.lower() == settings.owner_email:
+        plan = get_plan("owner")
+    else:
+        plan = get_plan(sub.plan_code if sub else user.plan)
     today_start = datetime.datetime.now(datetime.timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
     contacts_used = db.execute(select(func.count(HRContact.id)).where(HRContact.user_id == user.id)).scalar() or 0
     resumes_used = db.execute(select(func.count(ResumeFile.id)).where(ResumeFile.user_id == user.id)).scalar() or 0
@@ -143,7 +146,7 @@ def create_contact(request: Request, payload: ContactIn):
         raise HTTPException(status_code=400, detail="Company name is required.")
 
     with tenant_session(request.app.state.session_factory, user.id) as db:
-        plan, usage = _get_user_plan_and_usage(db, user)
+        plan, usage = _get_user_plan_and_usage(db, user, request.app.state.settings)
         if usage["contacts"] >= plan.max_contacts:
             raise HTTPException(status_code=403, detail=f"Plan limit reached ({plan.max_contacts} contacts on {plan.name}).")
         dup = db.execute(
@@ -257,7 +260,7 @@ async def import_contacts(request: Request, file: UploadFile = File(...)):
 
     added = skipped = 0
     with tenant_session(request.app.state.session_factory, user.id) as db:
-        plan, usage = _get_user_plan_and_usage(db, user)
+        plan, usage = _get_user_plan_and_usage(db, user, request.app.state.settings)
         existing = set(db.execute(select(HRContact.normalized_email).where(HRContact.user_id == user.id)).scalars().all())
         def_r = db.execute(select(ResumeFile).where(ResumeFile.user_id == user.id, ResumeFile.is_default.is_(True))).scalar_one_or_none()
         remaining = max(0, plan.max_contacts - usage["contacts"])
@@ -394,7 +397,7 @@ async def upload_resume(
         raise HTTPException(status_code=400, detail=str(exc))
 
     with tenant_session(request.app.state.session_factory, user.id) as db:
-        plan, usage = _get_user_plan_and_usage(db, user)
+        plan, usage = _get_user_plan_and_usage(db, user, request.app.state.settings)
         if usage["resumes"] >= plan.max_resumes:
             raise HTTPException(status_code=403, detail=f"Plan limit reached ({plan.max_resumes} resumes on {plan.name}).")
         make_default = set_default or usage["resumes"] == 0
@@ -759,9 +762,13 @@ def send_batch(request: Request, payload: SendBatchIn):
         except OAuthError as exc:
             raise HTTPException(status_code=401, detail=str(exc))
 
-        plan, usage = _get_user_plan_and_usage(db, user)
+        plan, usage = _get_user_plan_and_usage(db, user, settings)
         uset = db.execute(select(UserSetting).where(UserSetting.user_id == user.id)).scalar_one_or_none()
-        effective_daily_limit = min(plan.daily_email_limit, uset.daily_send_limit if uset else plan.daily_email_limit)
+        effective_daily_limit = (
+            plan.daily_email_limit
+            if plan.code == "owner"
+            else min(plan.daily_email_limit, uset.daily_send_limit if uset else plan.daily_email_limit)
+        )
         remaining_quota = max(0, effective_daily_limit - usage["emails_today"])
         if remaining_quota <= 0:
             raise HTTPException(status_code=429, detail=f"Daily sending limit ({effective_daily_limit}) reached.")
@@ -1007,7 +1014,7 @@ def save_settings(request: Request, payload: SettingsIn):
     user, _ = require_user(request)
     verify_csrf(request)
     with tenant_session(request.app.state.session_factory, user.id) as db:
-        plan, _ = _get_user_plan_and_usage(db, user)
+        plan, _ = _get_user_plan_and_usage(db, user, request.app.state.settings)
         us = db.execute(select(UserSetting).where(UserSetting.user_id == user.id)).scalar_one_or_none()
         if not us:
             us = UserSetting(user_id=user.id)

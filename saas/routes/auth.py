@@ -138,17 +138,18 @@ def signup_submit(
         existing = db.execute(select(User).where(User.email == norm_email)).scalar_one_or_none()
         if existing:
             return RedirectResponse(url="/signup?error=An+account+with+this+email+already+exists.", status_code=303)
+        is_owner = bool(settings.owner_email and norm_email == settings.owner_email)
         user = User(
             email=norm_email,
             password_hash=hash_password(password),
-            role="user",
-            plan="free",
+            role="owner" if is_owner else "user",
+            plan="owner" if is_owner else "free",
             is_verified=False,
             is_active=True,
         )
         db.add(user)
         db.flush()
-        _provision_new_user_records(db, user, full_name=clean_name, plan="free")
+        _provision_new_user_records(db, user, full_name=clean_name, plan="owner" if is_owner else "free")
         verify_raw = _create_verification_token(db, user.id, "verify_email", hours=24)
         user_id = user.id
 

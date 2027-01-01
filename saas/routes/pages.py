@@ -41,7 +41,12 @@ def _base_context(request: Request, active_nav: str, page_title: str, user, sess
                 EmailSendHistory.user_id == user.id, EmailSendHistory.status == "Failed"
             )
         ).scalar() or 0
-        plan = get_plan(sub.plan_code if sub else user.plan)
+        effective_code = (
+            "owner"
+            if (settings.owner_email and user.email.lower() == settings.owner_email)
+            else (sub.plan_code if sub else user.plan)
+        )
+        plan = get_plan(effective_code)
 
         return {
             "app_name": settings.app_name,
