@@ -214,6 +214,19 @@ def update_contact(request: Request, contact_id: str, payload: ContactIn):
     return {"ok": True}
 
 
+@router.delete("/contacts/all")
+def delete_all_contacts(request: Request):
+    user, _ = require_user(request)
+    verify_csrf(request)
+    with tenant_session(request.app.state.session_factory, user.id) as db:
+        contacts = db.execute(select(HRContact).where(HRContact.user_id == user.id)).scalars().all()
+        deleted = len(contacts)
+        for c in contacts:
+            db.delete(c)
+    log_audit(request, "contacts.deleted_all", user_id=user.id, resource="hr_contacts", details=f"deleted={deleted}")
+    return {"ok": True, "deleted": deleted}
+
+
 @router.delete("/contacts/{contact_id}")
 def delete_contact(request: Request, contact_id: str):
     user, _ = require_user(request)
@@ -285,6 +298,28 @@ def export_contacts(request: Request):
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": 'attachment; filename="my_hr_contacts.xlsx"', "Cache-Control": "private, no-store"},
     )
+
+
+class BulkDeleteIn(BaseModel):
+    contact_ids: List[str]
+
+
+@router.post("/contacts/bulk-delete")
+def bulk_delete_contacts(request: Request, payload: BulkDeleteIn):
+    user, _ = require_user(request)
+    verify_csrf(request)
+    if not payload.contact_ids:
+        raise HTTPException(status_code=400, detail="No contacts selected.")
+    with tenant_session(request.app.state.session_factory, user.id) as db:
+        contacts = db.execute(
+            select(HRContact).where(HRContact.user_id == user.id, HRContact.id.in_(payload.contact_ids))
+        ).scalars().all()
+        deleted = 0
+        for c in contacts:
+            db.delete(c)
+            deleted += 1
+    log_audit(request, "contacts.bulk_deleted", user_id=user.id, resource="hr_contacts", details=f"deleted={deleted}")
+    return {"ok": True, "deleted": deleted}
 
 
 class BulkAssignIn(BaseModel):
@@ -508,10 +543,13 @@ def get_draft(request: Request, contact_id: str):
         d = db.execute(select(EmailDraft).where(EmailDraft.user_id == user.id, EmailDraft.contact_id == c.id)).scalar_one_or_none()
         profile = db.execute(select(UserProfile).where(UserProfile.user_id == user.id)).scalar_one_or_none()
         uset = db.execute(select(UserSetting).where(UserSetting.user_id == user.id)).scalar_one_or_none()
+        default_tpl = db.execute(
+            select(EmailTemplate).where(EmailTemplate.user_id == user.id, EmailTemplate.is_default.is_(True)).order_by(EmailTemplate.created_at.desc())
+        ).scalars().first()
         res_id = (d.resume_id if d and d.resume_id else c.resume_id)
         resume = db.execute(select(ResumeFile).where(ResumeFile.id == res_id, ResumeFile.user_id == user.id)).scalar_one_or_none() if res_id else None
-        subj = d.subject if d else (uset.default_subject if uset else f"Application for Software Engineering Internship – {(profile.full_name if profile else '') or 'Candidate'}")
-        body = d.body if d else build_personalized_email_body(c.company_name, profile, hr_name=c.hr_name, job_role=c.job_role)
+        subj = d.subject if d else (default_tpl.subject if default_tpl else (uset.default_subject if uset else f"Application for Software Engineering Internship – {(profile.full_name if profile else '') or 'Candidate'}"))
+        body = d.body if d else build_personalized_email_body(c.company_name, profile, hr_name=c.hr_name, job_role=c.job_role, template_body=default_tpl.body if default_tpl else "")
         return {
             "contact": {"id": c.id, "company_name": c.company_name, "hr_name": c.hr_name, "hr_email": c.hr_email, "job_role": c.job_role, "status": c.status},
             "subject": subj,
@@ -574,6 +612,114 @@ def save_draft(request: Request, payload: DraftIn):
         c.approved = payload.approve
         c.status = "Approved" if payload.approve else "Draft"
     return {"ok": True, "approved": payload.approve}
+
+
+class ApplyAllDraftIn(BaseModel):
+    source_contact_id: Optional[str] = None
+    subject: str
+    body: str
+    approve_eligible: bool = False
+
+
+@router.post("/drafts/apply-all")
+def apply_draft_to_all_unsent(request: Request, payload: ApplyAllDraftIn):
+    """Save edited email as user's default master template and apply it to ALL unsent contacts."""
+    user, _ = require_user(request)
+    verify_csrf(request)
+    clean_subj = (payload.subject or "").strip()[:300]
+    clean_body = (payload.body or "").strip()
+    if not clean_subj or not clean_body:
+        raise HTTPException(status_code=400, detail="Subject and email body are required.")
+
+    with tenant_session(request.app.state.session_factory, user.id) as db:
+        # If editing from a specific contact, generalize that contact's company name to {company_name}
+        tpl_body = clean_body
+        tpl_subj = clean_subj
+        if payload.source_contact_id:
+            src_c = db.execute(
+                select(HRContact).where(HRContact.id == payload.source_contact_id, HRContact.user_id == user.id)
+            ).scalar_one_or_none()
+            if src_c and src_c.company_name and src_c.company_name.strip() and "{company_name}" not in tpl_body:
+                import re
+                comp_esc = re.escape(src_c.company_name.strip())
+                tpl_body = re.sub(comp_esc, "{company_name}", tpl_body, flags=re.IGNORECASE)
+                tpl_subj = re.sub(comp_esc, "{company_name}", tpl_subj, flags=re.IGNORECASE)
+
+        # Save / update user's single default EmailTemplate
+        existing_tpls = db.execute(
+            select(EmailTemplate).where(EmailTemplate.user_id == user.id, EmailTemplate.is_default.is_(True))
+        ).scalars().all()
+        if existing_tpls:
+            main_tpl = existing_tpls[0]
+            main_tpl.subject = tpl_subj
+            main_tpl.body = tpl_body
+            for extra in existing_tpls[1:]:
+                extra.is_default = False
+        else:
+            db.add(EmailTemplate(user_id=user.id, name="Master Outreach Template", subject=tpl_subj, body=tpl_body, is_default=True))
+
+        # Update default_subject in user_settings too
+        uset = db.execute(select(UserSetting).where(UserSetting.user_id == user.id)).scalar_one_or_none()
+        if uset:
+            uset.default_subject = tpl_subj[:300]
+
+        profile = db.execute(select(UserProfile).where(UserProfile.user_id == user.id)).scalar_one_or_none()
+        already_sent = set(
+            db.execute(
+                select(EmailSendHistory.normalized_email).where(
+                    EmailSendHistory.user_id == user.id,
+                    EmailSendHistory.send_mode == "live",
+                    EmailSendHistory.status == "Sent",
+                )
+            ).scalars().all()
+        )
+        contacts = db.execute(select(HRContact).where(HRContact.user_id == user.id)).scalars().all()
+        now = datetime.datetime.now(datetime.timezone.utc)
+        updated = approved_count = missing_pdf = 0
+
+        for c in contacts:
+            if c.normalized_email in already_sent or c.status == "Sent":
+                continue
+            final_subj = tpl_subj.replace("{company_name}", c.company_name).replace("{hr_name}", c.hr_name or f"{c.company_name} Hiring Team")[:300]
+            final_body = build_personalized_email_body(c.company_name, profile, hr_name=c.hr_name, job_role=c.job_role, template_body=tpl_body)
+            final_html = body_to_safe_html(final_body)
+            can_approve = bool(payload.approve_eligible and c.resume_id)
+
+            d = db.execute(select(EmailDraft).where(EmailDraft.user_id == user.id, EmailDraft.contact_id == c.id)).scalar_one_or_none()
+            if d:
+                d.subject = final_subj
+                d.body = final_body
+                d.body_html = final_html
+                d.resume_id = c.resume_id
+                if payload.approve_eligible:
+                    d.approved = can_approve
+                    d.approved_at = now if can_approve else None
+            else:
+                db.add(
+                    EmailDraft(
+                        user_id=user.id,
+                        contact_id=c.id,
+                        subject=final_subj,
+                        body=final_body,
+                        body_html=final_html,
+                        resume_id=c.resume_id,
+                        approved=can_approve,
+                        approved_at=now if can_approve else None,
+                    )
+                )
+            if payload.approve_eligible:
+                c.approved = can_approve
+                c.status = "Approved" if can_approve else "Draft"
+                if can_approve:
+                    approved_count += 1
+                else:
+                    missing_pdf += 1
+            elif not c.approved:
+                c.status = "Draft"
+            updated += 1
+
+    log_audit(request, "draft.applied_all", user_id=user.id, resource="email_templates", details=f"updated={updated},approved={approved_count}")
+    return {"ok": True, "updated": updated, "approved": approved_count, "missing_pdf": missing_pdf}
 
 
 # -------------------- SEND CENTER (STRICT PER-USER GMAIL + DUPLICATE LOCK) --------------------
@@ -663,8 +809,17 @@ def send_batch(request: Request, payload: SendBatchIn):
                 results.append({"contact_id": c.id, "email": c.hr_email, "status": "Skipped", "reason": "Resume not found"})
                 continue
             draft = db.execute(select(EmailDraft).where(EmailDraft.user_id == user.id, EmailDraft.contact_id == c.id)).scalar_one_or_none()
-            subj = draft.subject if draft else (uset.default_subject if uset else f"Application for Software Engineering Internship – {(profile.full_name if profile else '')}")
-            body = draft.body if draft else build_personalized_email_body(c.company_name, profile, hr_name=c.hr_name, job_role=c.job_role)
+            default_tpl = db.execute(
+                select(EmailTemplate).where(EmailTemplate.user_id == user.id, EmailTemplate.is_default.is_(True)).order_by(EmailTemplate.created_at.desc())
+            ).scalars().first()
+            subj = draft.subject if draft else (
+                default_tpl.subject.replace("{company_name}", c.company_name).replace("{hr_name}", c.hr_name or f"{c.company_name} Hiring Team")
+                if default_tpl
+                else (uset.default_subject if uset else f"Application for Software Engineering Internship – {(profile.full_name if profile else '')}")
+            )
+            body = draft.body if draft else build_personalized_email_body(
+                c.company_name, profile, hr_name=c.hr_name, job_role=c.job_role, template_body=default_tpl.body if default_tpl else ""
+            )
             bhtml = draft.body_html if draft and draft.body_html else body_to_safe_html(body)
             pdf_bytes = read_resume_bytes(box, resume)
 

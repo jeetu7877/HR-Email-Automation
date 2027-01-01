@@ -26,10 +26,14 @@
     <div class="hc-field"><label class="hc-label">Subject</label><input id="comp-subject" class="hc-input"></div>
     <div class="hc-field"><label class="hc-label">Email Body</label><textarea id="comp-body" class="hc-textarea" style="min-height:290px;"></textarea></div>
     <div class="hc-row" style="justify-content:flex-end;">
-      <button class="btn" onclick="saveDraft(false)">Save Draft</button>
+      <button class="btn" onclick="saveDraft(false)">Save Only This Contact</button>
       <a id="comp-preview-link" href="/preview" class="btn">Preview Email</a>
-      <button class="btn btn-primary" onclick="saveDraft(true)">Approve for Sending</button>
+      <button class="btn btn-teal" onclick="applyAll(false)">Apply to All Unsent</button>
+      <button class="btn btn-primary" onclick="applyAll(true)">Apply &amp; Approve All</button>
     </div>
+    <p style="font-size:12px;color:#64748B;margin:0;text-align:right;">
+      <strong>Apply to All Unsent</strong> saves this edit as your master template (auto-replacing company names with each HR's company) and updates every unsent contact — including future imports.
+    </p>
   </div>
 </div>
 {% endblock %}
@@ -91,8 +95,34 @@ async function saveDraft(approve) {
         approve: approve,
       }
     });
-    toast(approve ? 'Email approved and ready in Send Center!' : 'Draft saved!', 'success');
+    toast(approve ? 'Email approved and ready in Send Center!' : 'Draft saved for this contact!', 'success');
     await loadDraft();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function applyAll(approveEligible) {
+  const cid = document.getElementById('comp-contact').value || null;
+  const msg = approveEligible
+    ? 'Save this edited email as your master template, apply it to ALL unsent contacts, and APPROVE every contact that has a resume PDF?'
+    : 'Save this edited email as your master template and apply it to ALL unsent contacts (and future imports)?';
+  if (!confirm(msg)) return;
+  try {
+    const r = await apiFetch('/api/drafts/apply-all', {
+      method: 'POST',
+      json: {
+        source_contact_id: cid,
+        subject: document.getElementById('comp-subject').value,
+        body: document.getElementById('comp-body').value,
+        approve_eligible: approveEligible,
+      }
+    });
+    toast(
+      approveEligible
+        ? `Updated ${r.updated} unsent contacts (${r.approved} approved, ${r.missing_pdf} missing PDF)`
+        : `Master email applied to ${r.updated} unsent contact(s)!`,
+      'success'
+    );
+    if (cid) await loadDraft();
   } catch (e) { toast(e.message, 'error'); }
 }
 

@@ -278,3 +278,53 @@ def test_unverified_login_blocked_resend_single_use_and_replace_pdf(saas_env):
     assert cc.status_code == 201
     listed = c.get("/api/contacts?sort=company").json()["contacts"]
     assert listed[0]["designation"] == "Lead Recruiter" and listed[0]["linkedin_url"] == "https://linkedin.com/in/rec"
+
+
+def test_bulk_delete_all_and_apply_master_template_isolated(saas_env):
+    app, _, _ = saas_env
+    ca, _, csrf_a = _signup_and_login(app, "Owner A", "ownera@example.com")
+    cb, _, csrf_b = _signup_and_login(app, "User B", "userb2@example.com")
+
+    # Upload resume for User A
+    ra = ca.post("/api/resumes", files={"file": ("cv.pdf", VALID_PDF, "application/pdf")}, headers={"X-CSRF-Token": csrf_a}).json()["id"]
+
+    # User A creates 3 contacts; User B creates 1 contact
+    ids_a = []
+    for comp, em in [("IBM", "hr@ibm.com"), ("Cognizant", "hr@cog.com"), ("Accenture", "hr@acc.com")]:
+        r = ca.post("/api/contacts", json={"company_name": comp, "hr_email": em, "resume_id": ra}, headers={"X-CSRF-Token": csrf_a})
+        assert r.status_code == 201
+        ids_a.append(r.json()["id"])
+    id_b = cb.post("/api/contacts", json={"company_name": "SafeCo", "hr_email": "hr@safeco.com"}, headers={"X-CSRF-Token": csrf_b}).json()["id"]
+
+    # Apply edited email from IBM to ALL unsent contacts for User A
+    ap = ca.post(
+        "/api/drafts/apply-all",
+        json={"source_contact_id": ids_a[0], "subject": "Custom Subject – {company_name}", "body": "Hello IBM team, custom edited body!", "approve_eligible": True},
+        headers={"X-CSRF-Token": csrf_a},
+    )
+    assert ap.status_code == 200 and ap.json()["updated"] == 3 and ap.json()["approved"] == 3
+
+    # Cognizant & Accenture automatically got edited text with their OWN company name!
+    cog_d = ca.get(f"/api/drafts/{ids_a[1]}").json()
+    assert "Hello Cognizant team, custom edited body!" in cog_d["body"]
+    assert cog_d["subject"] == "Custom Subject – Cognizant" and cog_d["approved"] is True
+
+    # Newly added future contact also inherits master template automatically!
+    new_id = ca.post("/api/contacts", json={"company_name": "Infosys", "hr_email": "hr@infy.com"}, headers={"X-CSRF-Token": csrf_a}).json()["id"]
+    inf_d = ca.get(f"/api/drafts/{new_id}").json()
+    assert "Hello Infosys team, custom edited body!" in inf_d["body"]
+
+    # User B is completely unaffected!
+    assert "custom edited body" not in cb.get(f"/api/drafts/{id_b}").json()["body"]
+
+    # Bulk delete 2 selected contacts from User A
+    bd = ca.post("/api/contacts/bulk-delete", json={"contact_ids": [ids_a[0], ids_a[1], id_b]}, headers={"X-CSRF-Token": csrf_a})
+    assert bd.status_code == 200 and bd.json()["deleted"] == 2
+    assert len(ca.get("/api/contacts").json()["contacts"]) == 2
+    assert len(cb.get("/api/contacts").json()["contacts"]) == 1  # User B's contact untouched!
+
+    # Delete All contacts for User A (User B still untouched!)
+    da = ca.delete("/api/contacts/all", headers={"X-CSRF-Token": csrf_a})
+    assert da.status_code == 200 and da.json()["deleted"] == 2
+    assert ca.get("/api/contacts").json()["contacts"] == []
+    assert len(cb.get("/api/contacts").json()["contacts"]) == 1

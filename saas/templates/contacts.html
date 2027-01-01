@@ -36,6 +36,8 @@
     <div class="hc-row">
       <select id="bulk-resume" class="hc-select" style="max-width:200px;"><option value="">Select resume…</option></select>
       <button class="btn btn-sm" onclick="bulkAssign()">Assign to Selected</button>
+      <button class="btn btn-sm btn-danger" onclick="deleteSelected()">Delete Selected</button>
+      <button class="btn btn-sm btn-danger" onclick="deleteAllContacts()">Delete All</button>
     </div>
   </div>
   <div id="contacts-container"><div class="hc-empty">Loading contacts…</div></div>
@@ -193,6 +195,25 @@ async function bulkAssign() {
   try {
     const r = await apiFetch('/api/contacts/bulk-assign-resume', { method: 'POST', json: { contact_ids: ids, resume_id: rid, only_unassigned: false } });
     toast(`Assigned resume to ${r.updated} contact(s)`, 'success'); await loadContacts();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function deleteSelected() {
+  const ids = [...document.querySelectorAll('.c-chk:checked')].map(x => x.value);
+  if (!ids.length) return toast('Select at least one contact to delete', 'error');
+  if (!confirm(`Delete ${ids.length} selected contact(s)? Your sent email history stays safe.`)) return;
+  try {
+    const r = await apiFetch('/api/contacts/bulk-delete', { method: 'POST', json: { contact_ids: ids } });
+    toast(`Deleted ${r.deleted} contact(s)`, 'success'); await loadContacts();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function deleteAllContacts() {
+  if (!CONTACTS.length) return toast('No contacts to delete', 'info');
+  if (!confirm('DELETE ALL HR contacts from your account? (Already sent email history stays safe to prevent duplicates.)')) return;
+  try {
+    const r = await apiFetch('/api/contacts/all', { method: 'DELETE' });
+    toast(`Deleted all ${r.deleted} contact(s)`, 'success'); await loadContacts();
   } catch (e) { toast(e.message, 'error'); }
 }
 
