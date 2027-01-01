@@ -464,7 +464,8 @@ export const AppLayout: React.FC = () => {
             <div>
               <h4 className="text-xs font-bold text-white mb-2">Account</h4>
               <div className="flex flex-col gap-1 text-xs text-indigo-300">
-                <Link to="/settings" className="hover:text-white hover:underline w-fit">Gmail Integration</Link>
+                <Link to="/gmail" className="hover:text-white hover:underline w-fit">Gmail Integration</Link>
+                <Link to="/profile" className="hover:text-white hover:underline w-fit">Profile Settings</Link>
                 <Link to="/templates" className="hover:text-white hover:underline w-fit">Email Templates</Link>
                 <Link to="/settings" className="hover:text-white hover:underline w-fit">Account Settings</Link>
                 <button onClick={handleLogout} className="text-left text-indigo-300 hover:text-white hover:underline w-fit">

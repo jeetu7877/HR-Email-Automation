@@ -21,6 +21,8 @@ const RepliesPage = lazy(() => import('./pages/Replies').then((m) => ({ default:
 const FollowUpDraftsPage = lazy(() => import('./pages/FollowUpDrafts').then((m) => ({ default: m.FollowUpDraftsPage })));
 const TemplatesPage = lazy(() => import('./pages/Templates').then((m) => ({ default: m.TemplatesPage })));
 const AnalyticsPage = lazy(() => import('./pages/Analytics').then((m) => ({ default: m.AnalyticsPage })));
+const GmailPage = lazy(() => import('./pages/Gmail').then((m) => ({ default: m.GmailPage })));
+const ProfilePage = lazy(() => import('./pages/Profile').then((m) => ({ default: m.ProfilePage })));
 const SettingsPage = lazy(() => import('./pages/Settings').then((m) => ({ default: m.SettingsPage })));
 
 const queryClient = new QueryClient({
@@ -72,8 +74,8 @@ export const App: React.FC = () => (
                 <Route path="/templates" element={<TemplatesPage />} />
                 <Route path="/analytics" element={<AnalyticsPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
-                <Route path="/gmail" element={<SettingsPage />} />
-                <Route path="/profile" element={<SettingsPage />} />
+                <Route path="/gmail" element={<GmailPage />} />
+                <Route path="/profile" element={<ProfilePage />} />
                 <Route path="/" element={<Navigate to="/dashboard" replace />} />
               </Route>
 

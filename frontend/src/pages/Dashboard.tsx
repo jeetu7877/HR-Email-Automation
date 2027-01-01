@@ -49,7 +49,7 @@ export const DashboardPage: React.FC = () => {
       {!session?.gmail.connected && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 flex items-center justify-between gap-3 flex-wrap">
           <span><strong>Connect Gmail</strong> to send personalized emails, detect replies, and create follow-up drafts.</span>
-          <Link to="/settings"><Button size="sm" variant="dark">Connect Gmail</Button></Link>
+          <Link to="/gmail"><Button size="sm" variant="dark">Connect Gmail</Button></Link>
         </div>
       )}
 

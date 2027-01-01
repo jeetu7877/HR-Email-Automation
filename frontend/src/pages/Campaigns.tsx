@@ -55,7 +55,7 @@ export const CampaignsPage: React.FC = () => {
       {!canSend && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 flex items-center justify-between gap-2 flex-wrap">
           <span>{session?.gmail.connected ? 'Missing Gmail Send permission — reconnect Gmail and check Send email.' : 'Connect your Gmail account in Settings before sending campaigns.'}</span>
-          <Link to="/settings"><Button size="sm" variant="dark">Gmail Settings</Button></Link>
+          <Link to="/gmail"><Button size="sm" variant="dark">Gmail Settings</Button></Link>
         </div>
       )}
 
