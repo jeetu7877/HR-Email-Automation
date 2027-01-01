@@ -1,49 +1,175 @@
-import React, { useState } from 'react';
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { LogOut, Menu, Send, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import {
+  BarChart3,
+  CheckSquare,
+  ChevronDown,
+  Clock,
+  FileText,
+  LayoutDashboard,
+  LayoutTemplate,
+  LogOut,
+  Mail,
+  Menu,
+  MessageSquareText,
+  PenSquare,
+  Rocket,
+  Send,
+  Settings,
+  Sparkles,
+  User,
+  Users,
+  X,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+
+type BadgeKey = 'unread_replies' | 'pending_approvals' | 'followup_drafts';
 
 interface NavEntry {
   to: string;
   label: string;
-  badgeKey?: 'unread_replies' | 'pending_approvals' | 'followup_drafts';
+  desc?: string;
+  icon?: React.ComponentType<{ className?: string }>;
+  badgeKey?: BadgeKey;
+}
+
+interface MegaGroup {
+  title: string;
+  headerBg: string;
+  borderColor: string;
+  items: NavEntry[];
 }
 
 const TOP_NAV: NavEntry[] = [
   { to: '/dashboard', label: 'Dashboard' },
   { to: '/contacts', label: 'Contacts' },
   { to: '/resumes', label: 'Resumes' },
-  { to: '/generator', label: 'AI Generator' },
   { to: '/composer', label: 'Composer' },
   { to: '/approvals', label: 'Approvals', badgeKey: 'pending_approvals' },
   { to: '/campaigns', label: 'Send Center' },
-  { to: '/sent-emails', label: 'Sent' },
   { to: '/replies', label: 'Replies', badgeKey: 'unread_replies' },
-  { to: '/analytics', label: 'Analytics' },
 ];
 
-const DRAWER_NAV: NavEntry[] = [
-  { to: '/dashboard', label: 'Dashboard' },
-  { to: '/contacts', label: 'HR Contacts' },
-  { to: '/resumes', label: 'Resume Manager' },
-  { to: '/generator', label: 'AI Generator' },
-  { to: '/composer', label: 'Email Composer' },
-  { to: '/approvals', label: 'Email Approvals', badgeKey: 'pending_approvals' },
-  { to: '/campaigns', label: 'Send Center' },
-  { to: '/sent-emails', label: 'Sent Emails' },
-  { to: '/replies', label: 'HR Replies', badgeKey: 'unread_replies' },
-  { to: '/follow-ups', label: 'Follow-up Drafts', badgeKey: 'followup_drafts' },
-  { to: '/templates', label: 'Templates' },
-  { to: '/analytics', label: 'Analytics' },
-  { to: '/settings', label: 'Profile & Settings' },
+const MEGA_GROUPS: MegaGroup[] = [
+  {
+    title: 'Workspace & Data',
+    headerBg: 'bg-[#0B5E86]',
+    borderColor: 'border-[#0B5E86]/40',
+    items: [
+      { to: '/dashboard', label: 'Dashboard', desc: 'KPIs & recent activity', icon: LayoutDashboard },
+      { to: '/contacts', label: 'HR Contacts', desc: 'Import, assign PDFs & filter', icon: Users },
+      { to: '/resumes', label: 'Resume Manager', desc: 'Encrypted PDF library', icon: FileText },
+      { to: '/analytics', label: 'Email Analytics', desc: 'Delivery & reply rates', icon: BarChart3 },
+    ],
+  },
+  {
+    title: 'AI & Composing',
+    headerBg: 'bg-[#005B63]',
+    borderColor: 'border-[#005B63]/40',
+    items: [
+      { to: '/generator', label: 'AI Generator', desc: 'Company-wise unique drafts', icon: Sparkles },
+      { to: '/composer', label: 'Email Composer', desc: 'Edit individual HR emails', icon: PenSquare },
+      { to: '/templates', label: 'Email Templates', desc: 'Reusable outreach blueprints', icon: LayoutTemplate },
+    ],
+  },
+  {
+    title: 'Outreach & Tracking',
+    headerBg: 'bg-[#1D4ED8]',
+    borderColor: 'border-[#1D4ED8]/35',
+    items: [
+      { to: '/approvals', label: 'Email Approvals', desc: 'Review before sending', icon: CheckSquare, badgeKey: 'pending_approvals' },
+      { to: '/campaigns', label: 'Send Center', desc: 'Safe batch dispatching', icon: Rocket },
+      { to: '/sent-emails', label: 'Sent Emails', desc: 'Delivery log & history', icon: Send },
+      { to: '/replies', label: 'HR Replies', desc: 'Synced inbox responses', icon: MessageSquareText, badgeKey: 'unread_replies' },
+      { to: '/follow-ups', label: 'Follow-up Drafts', desc: '5+ day unreplied reminders', icon: Clock, badgeKey: 'followup_drafts' },
+    ],
+  },
+  {
+    title: 'Account & Integrations',
+    headerBg: 'bg-[#4338CA]',
+    borderColor: 'border-[#4338CA]/35',
+    items: [
+      { to: '/gmail', label: 'Gmail Integration', desc: 'OAuth 2.0 & sync controls', icon: Mail },
+      { to: '/profile', label: 'Profile Settings', desc: 'Name, college & links', icon: User },
+      { to: '/settings', label: 'Account Settings', desc: 'Limits, password & security', icon: Settings },
+    ],
+  },
 ];
+
+const MEGA_ONLY_PATHS = new Set([
+  '/generator',
+  '/templates',
+  '/sent-emails',
+  '/follow-ups',
+  '/analytics',
+  '/gmail',
+  '/profile',
+]);
 
 export const AppLayout: React.FC = () => {
   const { session, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [megaOpen, setMegaOpen] = useState(false);
+  const headerRef = useRef<HTMLElement>(null);
+  const closeTimerRef = useRef<number | null>(null);
+
+  const totalMegaBadges =
+    (session?.badges.followup_drafts || 0) +
+    (session?.badges.unread_replies || 0) +
+    (session?.badges.pending_approvals || 0);
+
+  const isMegaRouteActive = MEGA_ONLY_PATHS.has(location.pathname);
+
+  const cancelCloseTimer = () => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const scheduleClose = () => {
+    cancelCloseTimer();
+    closeTimerRef.current = window.setTimeout(() => setMegaOpen(false), 140);
+  };
+
+  useEffect(() => {
+    setMegaOpen(false);
+    setDrawerOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    document.body.style.overflow = drawerOpen ? 'hidden' : '';
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [drawerOpen]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMegaOpen(false);
+        setDrawerOpen(false);
+      }
+    };
+    const onClickOutside = (e: MouseEvent) => {
+      if (headerRef.current && !headerRef.current.contains(e.target as Node)) {
+        setMegaOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onClickOutside);
+    return () => {
+      cancelCloseTimer();
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onClickOutside);
+    };
+  }, []);
 
   const handleLogout = async () => {
+    setMegaOpen(false);
+    setDrawerOpen(false);
     await logout();
     navigate('/login');
   };
@@ -52,8 +178,12 @@ export const AppLayout: React.FC = () => {
 
   return (
     <div className="min-h-screen flex flex-col bg-white text-slate-900 overflow-x-hidden">
-      {/* Sticky Pure-White Horizontal Top Navbar */}
-      <header className="sticky top-0 z-40 h-14 bg-white border-b border-slate-200 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+      {/* Sticky Pure-White Horizontal Top Navbar + Categorized Mega-Menu */}
+      <header
+        ref={headerRef}
+        className="sticky top-0 z-40 h-14 bg-white border-b border-slate-200 shadow-[0_1px_3px_rgba(15,23,42,0.04)]"
+        onMouseLeave={scheduleClose}
+      >
         <div className="max-w-[1440px] h-full mx-auto px-3 sm:px-5 flex items-center justify-between gap-3">
           {/* Left: Brand Logo */}
           <Link to="/dashboard" className="flex items-center gap-2 shrink-0 min-w-0">
@@ -73,8 +203,8 @@ export const AppLayout: React.FC = () => {
             </div>
           </Link>
 
-          {/* Center: Single-Line Horizontal Navigation */}
-          <nav className="hidden lg:flex items-center gap-0.5 flex-nowrap overflow-x-auto no-scrollbar min-w-0">
+          {/* Center: Single-Line Horizontal Navigation + All Features Mega-Menu Trigger */}
+          <nav className="hidden lg:flex items-center gap-0.5 flex-nowrap min-w-0">
             {TOP_NAV.map((item) => {
               const badge = item.badgeKey ? session?.badges[item.badgeKey] || 0 : 0;
               return (
@@ -98,12 +228,35 @@ export const AppLayout: React.FC = () => {
                 </NavLink>
               );
             })}
+
+            {/* Mega-Menu Dropdown Trigger (shows all sections including footer links) */}
+            <button
+              type="button"
+              onClick={() => setMegaOpen((prev) => !prev)}
+              onMouseEnter={() => {
+                cancelCloseTimer();
+                setMegaOpen(true);
+              }}
+              aria-expanded={megaOpen}
+              aria-haspopup="menu"
+              className={`px-2.5 py-1.5 rounded-md text-[12px] whitespace-nowrap shrink-0 inline-flex items-center gap-1 transition ${
+                megaOpen || isMegaRouteActive
+                  ? 'bg-[#0B5E86] text-white font-semibold shadow-sm'
+                  : 'text-slate-700 font-medium hover:bg-[#EEF2FF] hover:text-[#5638F5]'
+              }`}
+            >
+              <span>All Features</span>
+              {totalMegaBadges > 0 && !megaOpen && (
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-400 shrink-0" />
+              )}
+              <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-150 ${megaOpen ? 'rotate-180' : ''}`} />
+            </button>
           </nav>
 
           {/* Right: Gmail Pill + Profile + Settings (Desktop) / Hamburger (Mobile) */}
           <div className="flex items-center gap-1.5 shrink-0">
             <Link
-              to="/settings"
+              to="/gmail"
               className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border whitespace-nowrap ${
                 gmail?.connected
                   ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
@@ -114,14 +267,14 @@ export const AppLayout: React.FC = () => {
               {gmail?.connected ? 'Gmail Connected' : 'Connect Gmail'}
             </Link>
             <Link
-              to="/settings"
-              className="hidden lg:inline-flex h-7 px-2.5 items-center justify-center rounded-md border border-slate-200 bg-white text-[11.5px] font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap"
+              to="/profile"
+              className="hidden xl:inline-flex h-7 px-2.5 items-center justify-center rounded-md border border-slate-200 bg-white text-[11.5px] font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap"
             >
               Profile
             </Link>
             <Link
               to="/settings"
-              className="hidden lg:inline-flex h-7 px-2.5 items-center justify-center rounded-md border border-slate-200 bg-white text-[11.5px] font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap"
+              className="hidden xl:inline-flex h-7 px-2.5 items-center justify-center rounded-md border border-slate-200 bg-white text-[11.5px] font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap"
             >
               Settings
             </Link>
@@ -134,52 +287,147 @@ export const AppLayout: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {/* Desktop Categorized Boxed Mega-Menu Dropdown Panel */}
+        {megaOpen && (
+          <div
+            onMouseEnter={cancelCloseTimer}
+            onMouseLeave={scheduleClose}
+            className="hidden lg:block absolute left-0 right-0 top-full bg-white border-b border-slate-200 shadow-[0_18px_40px_rgba(15,23,42,0.14)]"
+            role="menu"
+          >
+            <div className="max-w-[1320px] mx-auto px-5 py-5">
+              <div className="grid grid-cols-4 gap-4 items-start">
+                {MEGA_GROUPS.map((group) => (
+                  <div
+                    key={group.title}
+                    className={`rounded-xl border ${group.borderColor} bg-white overflow-hidden shadow-[0_1px_3px_rgba(15,23,42,0.04)]`}
+                  >
+                    <div className={`${group.headerBg} px-3.5 py-2 text-[11px] font-bold uppercase tracking-wider text-white`}>
+                      {group.title}
+                    </div>
+                    <div className="divide-y divide-slate-100">
+                      {group.items.map((item) => {
+                        const Icon = item.icon;
+                        const badge = item.badgeKey ? session?.badges[item.badgeKey] || 0 : 0;
+                        return (
+                          <NavLink
+                            key={item.to}
+                            to={item.to}
+                            onClick={() => setMegaOpen(false)}
+                            className={({ isActive }) =>
+                              `flex items-start justify-between gap-2 px-3.5 py-2.5 transition ${
+                                isActive
+                                  ? 'bg-[#EEF2FF] text-[#4338CA]'
+                                  : 'text-slate-700 hover:bg-slate-50 hover:text-[#0B5E86]'
+                              }`
+                            }
+                          >
+                            <div className="flex items-start gap-2.5 min-w-0">
+                              {Icon && <Icon className="h-4 w-4 shrink-0 mt-0.5 opacity-80" />}
+                              <div className="min-w-0">
+                                <div className="text-[12.5px] font-semibold leading-snug truncate">{item.label}</div>
+                                {item.desc && (
+                                  <div className="text-[10.5px] text-slate-500 leading-tight mt-0.5">{item.desc}</div>
+                                )}
+                              </div>
+                            </div>
+                            {badge > 0 && (
+                              <span className="shrink-0 mt-0.5 px-1.5 py-px text-[9.5px] font-bold rounded-full bg-red-50 text-red-700 border border-red-200 leading-tight">
+                                {badge}
+                              </span>
+                            )}
+                          </NavLink>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11.5px] text-slate-500">
+                <span>
+                  Signed in as <strong className="text-slate-800">{session?.user.email}</strong> &middot; Plan:{' '}
+                  <strong className="text-slate-800">{session?.plan.name}</strong>
+                </span>
+                <button
+                  onClick={handleLogout}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-red-200 bg-red-50 text-red-700 text-[11px] font-semibold hover:bg-red-100"
+                >
+                  <LogOut className="h-3 w-3" /> Logout
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </header>
 
-      {/* Mobile / Tablet Slide-In Drawer */}
+      {/* Mobile / Tablet Categorized Slide-In Drawer */}
       {drawerOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex justify-end">
           <div className="fixed inset-0 bg-slate-900/45" onClick={() => setDrawerOpen(false)} />
-          <aside className="relative w-[270px] max-w-[85vw] bg-[#002F35] text-white h-full flex flex-col z-10 shadow-2xl p-3.5 overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 mb-2 border-b border-white/15">
-              <span className="text-sm font-bold">HR Connect AI</span>
+          <aside className="relative w-[300px] max-w-[88vw] bg-white text-slate-900 h-full flex flex-col z-10 shadow-2xl p-3.5 overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-200">
+              <div className="flex items-center gap-2">
+                <div
+                  className="h-7 w-7 rounded-md flex items-center justify-center text-white shrink-0"
+                  style={{ background: 'linear-gradient(135deg, #003B3B 0%, #079B91 45%, #5638F5 100%)' }}
+                >
+                  <Send className="h-3.5 w-3.5" />
+                </div>
+                <span className="text-sm font-extrabold text-slate-900">HR Connect AI</span>
+              </div>
               <button
                 onClick={() => setDrawerOpen(false)}
-                className="h-8 w-8 inline-flex items-center justify-center rounded-lg bg-white/10 text-white"
+                className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-700"
                 aria-label="Close menu"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="flex-1 space-y-1">
-              {DRAWER_NAV.map((item) => {
-                const badge = item.badgeKey ? session?.badges[item.badgeKey] || 0 : 0;
-                return (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    onClick={() => setDrawerOpen(false)}
-                    className={({ isActive }) =>
-                      `flex items-center justify-between px-3 py-2 rounded-lg text-[13px] font-medium ${
-                        isActive ? 'bg-[#079B91] text-white font-semibold' : 'text-[#E2F1F0] hover:bg-[#075B5B]'
-                      }`
-                    }
-                  >
-                    <span>{item.label}</span>
-                    {badge > 0 && (
-                      <span className="px-1.5 py-px text-[10px] font-bold rounded-full bg-white/20 text-white">
-                        {badge}
-                      </span>
-                    )}
-                  </NavLink>
-                );
-              })}
+            <div className="flex-1 space-y-3">
+              {MEGA_GROUPS.map((group) => (
+                <div key={group.title} className={`rounded-xl border ${group.borderColor} overflow-hidden`}>
+                  <div className={`${group.headerBg} px-3 py-1.5 text-[10.5px] font-bold uppercase tracking-wider text-white`}>
+                    {group.title}
+                  </div>
+                  <div className="divide-y divide-slate-100">
+                    {group.items.map((item) => {
+                      const Icon = item.icon;
+                      const badge = item.badgeKey ? session?.badges[item.badgeKey] || 0 : 0;
+                      return (
+                        <NavLink
+                          key={item.to}
+                          to={item.to}
+                          onClick={() => setDrawerOpen(false)}
+                          className={({ isActive }) =>
+                            `flex items-center justify-between gap-2 px-3 py-2 text-[12.5px] font-medium ${
+                              isActive
+                                ? 'bg-[#EEF2FF] text-[#4338CA] font-semibold'
+                                : 'text-slate-700 hover:bg-slate-50'
+                            }`
+                          }
+                        >
+                          <span className="inline-flex items-center gap-2 min-w-0">
+                            {Icon && <Icon className="h-3.5 w-3.5 shrink-0 opacity-80" />}
+                            <span className="truncate">{item.label}</span>
+                          </span>
+                          {badge > 0 && (
+                            <span className="px-1.5 py-px text-[9.5px] font-bold rounded-full bg-red-50 text-red-700 border border-red-200">
+                              {badge}
+                            </span>
+                          )}
+                        </NavLink>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
-            <div className="pt-3 mt-3 border-t border-white/15 space-y-2">
-              <div className="text-[11px] text-[#A7C7C5] break-all">{session?.user.email}</div>
+            <div className="pt-3 mt-3 border-t border-slate-200 space-y-2">
+              <div className="text-[11px] text-slate-500 break-all">{session?.user.email}</div>
               <button
                 onClick={handleLogout}
-                className="w-full h-8 rounded-lg bg-red-500/20 text-red-200 border border-red-400/30 text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                className="w-full h-8 rounded-lg bg-red-50 text-red-700 border border-red-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5"
               >
                 <LogOut className="h-3.5 w-3.5" /> Logout
               </button>
